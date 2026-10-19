@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import slip39Helper from 'slip39/src/slip39_helper.js';
+import { mnemonicToSeedSync } from '@scure/bip39';
+import { combine } from 'shamir-secret-sharing';
 import { PasswordDialog } from '../src/components/PasswordDialog.js';
 import { ShareManager } from '../src/components/ShareManager.js';
 import { decryptWithPassword, encryptWithPassword } from '../src/utils/encryption.js';
@@ -10,7 +12,7 @@ import {
   recoverFromShares,
   SHARE_FORMAT,
 } from '../src/formats/index.js';
-import { validateShareCollection } from '../src/utils/validation.js';
+import { validateShareCollection, wrapPlainShareForQr, wrapEncryptedShareForQr } from '../src/utils/validation.js';
 
 const MNEMONIC_12 = `${'abandon '.repeat(11)}about`;
 const MNEMONIC_24 = `${'abandon '.repeat(23)}art`;
@@ -68,6 +70,7 @@ function createFakeElement(tagName = 'div') {
     parentNode: null,
     style: {},
     attributes: {},
+    listeners: {},
     className: '',
     id: '',
     value: '',
@@ -86,7 +89,9 @@ function createFakeElement(tagName = 'div') {
     setAttribute(name, value) {
       this.attributes[name] = value;
     },
-    addEventListener() {},
+    addEventListener(name, listener) {
+      element.listeners[name] = listener;
+    },
     focus() {},
   };
 
@@ -172,8 +177,8 @@ async function recoverThroughShareManager(shares, pasted, password = '') {
     const manager = new ShareManager();
     let displayedResult = null;
     let recoveryError = null;
-    manager.displayRecoverResult = (mnemonic, usedShares, threshold) => {
-      displayedResult = { mnemonic, usedShares, threshold };
+    manager.displayRecoverResult = (mnemonic, usedShares, threshold, backup) => {
+      displayedResult = { mnemonic, usedShares, threshold, backup };
     };
     manager.displayRecoveryFailure = (error) => {
       recoveryError = error;
@@ -365,6 +370,7 @@ async function testGlovEncryption() {
       password: '',
     });
     assert.equal(recovered.mnemonic, MNEMONIC_24, 'encrypted GLOV shares must recover after decryption');
+    assert.equal(recovered.bip39Passphrase, undefined, 'legacy GPG backups must remain mnemonic-only');
 
     await assert.rejects(
       recoverFromShares({
@@ -401,12 +407,13 @@ async function testFormatMixRejection() {
   );
 }
 
-async function assertEquivalentRecoveryPaths({ mnemonic, format }) {
+async function assertEquivalentRecoveryPaths({ mnemonic, format, ...passphraseOptions }) {
   const generated = await exportShares({
     mnemonic,
     total: 5,
     threshold: 3,
     format,
+    ...passphraseOptions,
   });
   const selectedShares = generated.shares.slice(0, 3);
 
@@ -420,6 +427,9 @@ async function assertEquivalentRecoveryPaths({ mnemonic, format }) {
   });
 
   assert.equal(pastedRecovery.mnemonic, mnemonic);
+  if (passphraseOptions.bip39PassphraseMode === 'included') {
+    assert.equal(pastedRecovery.bip39Passphrase, passphraseOptions.bip39Passphrase);
+  }
   assert.deepEqual(
     pastedRecovery,
     importedRecovery,
@@ -433,6 +443,7 @@ async function assertEquivalentRecoveryPaths({ mnemonic, format }) {
     importedUiResult,
     `${format} ShareManager paths must display the same recovery result`,
   );
+  assert.deepEqual(pastedUiResult.backup, pastedRecovery, 'UI must receive all recovered passphrase data');
 }
 
 async function testRecoveryInputPaths() {
@@ -454,6 +465,8 @@ async function testEncryptedRecoveryInputPaths() {
       total: 5,
       threshold: 3,
       format: SHARE_FORMAT.GLOV_SECURE,
+      bip39PassphraseMode: 'included',
+      bip39Passphrase: 'My separate BIP39 wallet secret',
     });
     const encryptedShares = await Promise.all(
       generated.shares.slice(0, 3).map((share) => encryptWithPassword(share, password)),
@@ -463,6 +476,9 @@ async function testEncryptedRecoveryInputPaths() {
     const importedResult = await recoverThroughShareManager(encryptedShares, false, password);
 
     assert.equal(pastedResult.mnemonic, MNEMONIC_24);
+    assert.equal(pastedResult.backup.bip39Passphrase, 'My separate BIP39 wallet secret');
+    const qrResult = await recoverThroughShareManager(encryptedShares.map(wrapEncryptedShareForQr), true, password);
+    assert.deepEqual(qrResult, pastedResult, 'encrypted QR wrappers must retain the BIP-39 passphrase');
     assert.deepEqual(
       pastedResult,
       importedResult,
@@ -542,6 +558,192 @@ function testSlip39MetadataCompatibility() {
   );
 }
 
+async function testBip39PassphraseBackups() {
+  // Includes leading/trailing spaces, decomposed Unicode, mixed case and HTML-like text.
+  const passphrase = '  Café e\u0301 日本語 <img src=x onerror=alert(1)> & "Wallet"  ';
+  for (const mnemonic of [MNEMONIC_12, MNEMONIC_24]) {
+    for (const mode of ['none', 'separate', 'included']) {
+      const generated = await exportShares({
+        mnemonic, total: 3, threshold: 2, format: SHARE_FORMAT.GLOV_SECURE,
+        bip39PassphraseMode: mode,
+        bip39Passphrase: mode === 'included' ? passphrase : '',
+      });
+      for (const subset of combinations(generated.shares, 2)) {
+        const recovered = await recoverFromShares({ shares: subset });
+        assert.equal(recovered.mnemonic, mnemonic);
+        assert.equal(recovered.bip39PassphraseMode, mode === 'none' ? 'unknown' : mode);
+        assert.equal(recovered.bip39Passphrase, mode === 'included' ? passphrase : undefined);
+        if (mode === 'included') {
+          assert.deepEqual(
+            mnemonicToSeedSync(recovered.mnemonic, recovered.bip39Passphrase),
+            mnemonicToSeedSync(mnemonic, passphrase),
+            'backup must recover the same wallet seed, including passphrase whitespace and Unicode',
+          );
+          assert.notDeepEqual(
+            mnemonicToSeedSync(recovered.mnemonic, recovered.bip39Passphrase),
+            mnemonicToSeedSync(mnemonic, ''),
+          );
+        }
+      }
+      const rawShares = generated.shares.slice(0, 2).map((share) =>
+        Uint8Array.from(atob(decodeGlovShare(share).data), (char) => char.charCodeAt(0)));
+      const secret = new TextDecoder().decode(await combine(rawShares));
+      if (mode === 'none') {
+        assert.equal(secret, mnemonic, 'mnemonic-only exports must retain the legacy payload');
+      } else {
+        const backup = JSON.parse(secret);
+        assert.equal('bip39Passphrase' in backup, mode === 'included');
+      }
+      for (const share of generated.shares) {
+        assert.deepEqual(Object.keys(decodeGlovShare(share)).sort(), ['data', 'index', 'setId', 'threshold', 'total']);
+      }
+      const qrRecovered = await recoverFromShares({
+        shares: generated.shares.slice(0, 2).map(wrapPlainShareForQr),
+      });
+      assert.equal(qrRecovered.bip39Passphrase, mode === 'included' ? passphrase : undefined);
+      await assert.rejects(recoverFromShares({ shares: generated.shares.slice(0, 1) }), /at least 2 shares/i);
+    }
+  }
+  for (const mode of ['separate', 'included']) {
+    await assertEquivalentRecoveryPaths({
+      mnemonic: MNEMONIC_24, format: SHARE_FORMAT.GLOV_SECURE,
+      bip39PassphraseMode: mode,
+      bip39Passphrase: mode === 'included' ? passphrase : '',
+    });
+  }
+  await assert.rejects(exportShares({
+    mnemonic: MNEMONIC_12, total: 3, threshold: 2, format: SHARE_FORMAT.SLIP39,
+    bip39PassphraseMode: 'included', bip39Passphrase: passphrase,
+  }), /requires the GLOV Secure format/i);
+  const slip39 = await exportShares({
+    mnemonic: MNEMONIC_12, total: 3, threshold: 2, format: SHARE_FORMAT.SLIP39,
+    bip39PassphraseMode: 'separate',
+  });
+  const slip39Recovered = await recoverFromShares({ shares: slip39.shares.slice(0, 2) });
+  assert.equal(slip39Recovered.mnemonic, MNEMONIC_12);
+  assert.equal(slip39Recovered.bip39PassphraseMode, 'unknown');
+
+  for (const options of [
+    { bip39PassphraseMode: 'included' },
+    { bip39PassphraseMode: 'included', bip39Passphrase: null },
+    { bip39PassphraseMode: 'separate', bip39Passphrase: passphrase },
+    { bip39PassphraseMode: 'none', bip39Passphrase: passphrase },
+    { bip39PassphraseMode: 'invalid' },
+  ]) {
+    await assert.rejects(exportShares({ mnemonic: MNEMONIC_12, total: 3, threshold: 2, ...options }));
+  }
+}
+
+async function testInvalidBip39BackupPayloads() {
+  const validBackup = {
+    type: 'glov-bip39-backup', version: 1, mnemonic: MNEMONIC_12,
+    bip39PassphraseMode: 'included', bip39Passphrase: 'wallet passphrase',
+  };
+  for (const payload of [
+    { ...validBackup, version: 2 },
+    { ...validBackup, type: 'unknown' },
+    { ...validBackup, bip39Passphrase: '' },
+    { ...validBackup, bip39Passphrase: 42 },
+    { ...validBackup, bip39PassphraseMode: 'separate' },
+    { ...validBackup, bip39PassphraseMode: 'unknown' },
+    { ...validBackup, mnemonic: null },
+  ]) {
+    // Construct real shares containing an unsupported secret envelope.
+    const generated = await exportShares({ mnemonic: JSON.stringify(payload), total: 3, threshold: 2 });
+    await assert.rejects(
+      recoverFromShares({ shares: generated.shares.slice(0, 2) }),
+      (error) => error.code === 'INVALID_BIP39_BACKUP',
+    );
+  }
+  const invalidMnemonic = await exportShares({
+    mnemonic: `${'abandon '.repeat(11)}abandon`, total: 3, threshold: 2,
+    bip39PassphraseMode: 'included', bip39Passphrase: 'wallet passphrase',
+  });
+  await assert.rejects(
+    recoverFromShares({ shares: invalidMnemonic.shares.slice(0, 2) }),
+    (error) => error.code === 'INVALID_RECOVERED_MNEMONIC_CHECKSUM',
+  );
+}
+
+async function testBip39PassphraseUI() {
+  const previousDocument = globalThis.document;
+  const body = createFakeElement('body');
+  for (const id of [
+    'bip39PassphraseMode', 'bip39PassphraseFields', 'bip39Passphrase', 'bip39PassphraseConfirm',
+    'bip39PassphraseIncludedOption', 'bip39PassphraseSeparateHint', 'bip39PassphraseFormatHint',
+    'recoverResult',
+  ]) {
+    const element = createFakeElement('div');
+    element.id = id;
+    body.appendChild(element);
+  }
+  globalThis.document = {
+    createElement: (tagName) => createFakeElement(tagName),
+    querySelector: (selector) => findFakeElement(body, selector),
+  };
+  try {
+    const get = (id) => globalThis.document.querySelector(`#${id}`);
+    const mode = get('bip39PassphraseMode');
+    const input = get('bip39Passphrase');
+    const confirm = get('bip39PassphraseConfirm');
+    const manager = new ShareManager();
+    let errorMessage = '';
+    manager.showError = (message) => { errorMessage = message; };
+    manager.showSuccess = () => {};
+    manager.displayShares = () => {};
+    mode.value = 'included';
+    manager.initBip39PassphraseListeners();
+    assert.equal(get('bip39PassphraseFields').style.display, '');
+    assert.equal(await manager.generateShares(MNEMONIC_12.split(' '), 3, 2), false);
+    assert.match(errorMessage, /passphrase/i);
+    input.value = '  e\u0301 <script>日本語</script>  ';
+    confirm.value = input.value.trim();
+    assert.equal(await manager.generateShares(MNEMONIC_12.split(' '), 3, 2), false);
+    confirm.value = input.value;
+    assert.equal(await manager.generateShares(MNEMONIC_12.split(' '), 3, 2), true);
+    const recovered = await recoverFromShares({ shares: manager.currentShares.slice(0, 2) });
+    assert.equal(recovered.bip39Passphrase, input.value);
+    const summaryKey = manager.getBip39BackupSummaryKey();
+
+    manager.setBackupFormat(SHARE_FORMAT.SLIP39);
+    assert.equal(get('bip39PassphraseIncludedOption').disabled, true);
+    assert.equal(await manager.generateShares(MNEMONIC_12.split(' '), 3, 2, SHARE_FORMAT.SLIP39), false);
+    assert.equal(manager.currentFormat, SHARE_FORMAT.GLOV_SECURE, 'changing settings must not relabel existing shares');
+    assert.equal(manager.getBip39BackupSummaryKey(), summaryKey);
+
+    const exportedFiles = manager.currentShares.slice(0, 2).map((share, index) =>
+      manager.formatShareFileContent({ index: index + 1, content: share, timestamp: 'test' }));
+    const fromFiles = await recoverFromShares({ shares: exportedFiles });
+    assert.equal(fromFiles.bip39Passphrase, recovered.bip39Passphrase);
+
+    mode.value = 'separate';
+    mode.listeners.change();
+    assert.equal(input.value, '', 'separate mode must clear the entered passphrase');
+    assert.equal(confirm.value, '');
+    assert.equal(get('bip39PassphraseFields').style.display, 'none');
+    manager.setBackupFormat(SHARE_FORMAT.GLOV_SECURE);
+    assert.equal(await manager.generateShares(MNEMONIC_12.split(' '), 3, 2), true);
+    const separate = await recoverFromShares({ shares: manager.currentShares.slice(0, 2) });
+    assert.equal(separate.bip39Passphrase, undefined);
+    assert.equal(separate.bip39PassphraseMode, 'separate');
+
+    manager.displayRecoverResult(recovered.mnemonic, 2, 2, recovered);
+    const value = findFakeElement(body, '.recovered-passphrase-value');
+    assert.equal(value.textContent, recovered.bip39Passphrase);
+    assert.equal(value.innerHTML, '', 'passphrase must be set as text, never interpreted as HTML');
+    assert.equal(value.style.display, 'none');
+    const reveal = findFakeElement(body, '.download-btn');
+    reveal.listeners.click();
+    assert.equal(value.style.display, '');
+    assert.equal(reveal.attributes['aria-expanded'], 'true');
+    reveal.listeners.click();
+    assert.equal(value.style.display, 'none');
+  } finally {
+    if (previousDocument === undefined) delete globalThis.document;
+    else globalThis.document = previousDocument;
+  }
+}
+
 async function run() {
   await testPasswordDialogVisibility();
   await testGlovGeneration();
@@ -551,6 +753,9 @@ async function run() {
   await testRecoveryInputPaths();
   await testEncryptedRecoveryInputPaths();
   await testRecoveredMnemonicValidation();
+  await testBip39PassphraseBackups();
+  await testInvalidBip39BackupPayloads();
+  await testBip39PassphraseUI();
   testSlip39MetadataCompatibility();
   console.log('generation: all tests passed');
 }

@@ -58,14 +58,14 @@ function assertRecoveredMnemonicIsValid(mnemonic) {
   }
 }
 
-export async function exportShares({ mnemonic, total, threshold, format }) {
+export async function exportShares({ mnemonic, total, threshold, format, ...passphraseOptions }) {
   const normalizedFormat = normalizeRequestedFormat(format);
 
   if (normalizedFormat === SHARE_FORMAT.SLIP39) {
-    return exportSlip39Shares({ mnemonic, total, threshold });
+    return exportSlip39Shares({ mnemonic, total, threshold, ...passphraseOptions });
   }
 
-  return exportGlovShares({ mnemonic, total, threshold });
+  return exportGlovShares({ mnemonic, total, threshold, ...passphraseOptions });
 }
 
 export function prepareSharesForRecovery(shares) {

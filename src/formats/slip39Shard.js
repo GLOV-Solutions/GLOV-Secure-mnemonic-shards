@@ -5,6 +5,7 @@ import {
   validateMnemonic as validateBip39Mnemonic,
 } from '@scure/bip39';
 import { wordlist as englishWordlist } from '@scure/bip39/wordlists/english';
+import { validateBip39PassphraseOptions } from './bip39Backup.js';
 
 function normalizeMnemonic(value) {
   return value
@@ -94,7 +95,11 @@ export function isSlip39Share(value) {
   }
 }
 
-export async function exportSlip39Shares({ mnemonic, total, threshold }) {
+export async function exportSlip39Shares({ mnemonic, total, threshold, ...passphraseOptions }) {
+  validateBip39PassphraseOptions(passphraseOptions);
+  if (passphraseOptions.bip39PassphraseMode === 'included') {
+    throw new Error('Including a BIP-39 passphrase requires the GLOV Secure format.');
+  }
   const normalizedMnemonic = normalizeMnemonic(mnemonic);
   if (!validateBip39Mnemonic(normalizedMnemonic, englishWordlist)) {
     throw new Error('Invalid BIP-39 mnemonic checksum.');
@@ -143,6 +148,7 @@ export async function recoverSlip39Mnemonic({ shares, passphrase = '' }) {
   return {
     format: 'slip39',
     mnemonic,
+    bip39PassphraseMode: 'unknown',
     usedShares: normalizedShares.length,
     threshold: null,
     total: null,

@@ -33,7 +33,18 @@ Recommendation:
    - `Total Shares` (3 to 7)
    - `Shares Required for Recovery` (threshold)
 4. Select backup format.
-5. Click `Generate Shares`.
+5. Optionally choose the BIP-39 passphrase backup mode.
+6. Click `Generate Shares`.
+
+### Optional BIP-39 passphrase ("25th word")
+
+- **No passphrase backup**: keeps the existing mnemonic-only behavior.
+- **Keep separately**: do not enter the passphrase in this tool. Save it elsewhere and enter it in your BIP-39 wallet after recovering the words. GLOV Secure stores a reminder inside the split secret. SLIP-39 backs up mnemonic entropy only, so recovery cannot identify whether a BIP-39 passphrase was used.
+- **Include in the shards**: available in GLOV Secure only. Enter and confirm the exact passphrase. The words and passphrase are split together; enough shards recover both. The passphrase is not put in public share metadata or printed outside the split secret.
+
+A passphrase can be a whole sentence. Case, spaces and Unicode text are preserved exactly. BIP-39 wallets apply NFKD normalization during derivation; the backup does not rewrite the original text. It is distinct from GPG encryption and SLIP-39 passwords. A different passphrase opens a different wallet: this app does not modify an existing wallet or verify which wallet a passphrase opens.
+
+These new GLOV backup modes require this updated app for recovery. Keep an offline copy of the app. Existing mnemonic-only shards remain recoverable.
 
 ### 3.1 GLOV Secure Mode
 
@@ -61,6 +72,8 @@ Important:
 - `.gpg` export is not enabled for SLIP-39 mode in this version.
 
 ## 4. Recovery
+
+If the passphrase was included, the result lets you reveal or copy it separately from the words. If it was kept separately, it is still required in the original BIP-39 wallet and cannot be recovered from these shards.
 
 Two input modes are available:
 
@@ -118,4 +131,3 @@ Key error message:
 
 - `.gpg` encryption features apply to GLOV Secure format.
 - SLIP-39 mode is intentionally separated for wallet interoperability.
-

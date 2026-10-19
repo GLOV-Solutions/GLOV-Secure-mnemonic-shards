@@ -26,6 +26,8 @@ export class ShareManager {
     this.currentThreshold = 0;
     this.currentTotal = 0;
     this.currentFormat = SHARE_FORMAT.GLOV_SECURE;
+    this.selectedBackupFormat = SHARE_FORMAT.GLOV_SECURE;
+    this.currentBip39PassphraseMode = 'none';
     this.copiedShares = new Set(); // Track indices of shares already copied
     this.isEncryptionEnabled = false; // Whether encryption is enabled
     this.encryptionPassword = ''; // Encryption password
@@ -33,15 +35,67 @@ export class ShareManager {
   }
 
   setBackupFormat(format) {
-    this.currentFormat = format === SHARE_FORMAT.SLIP39 ? SHARE_FORMAT.SLIP39 : SHARE_FORMAT.GLOV_SECURE;
+    this.selectedBackupFormat = format === SHARE_FORMAT.SLIP39 ? SHARE_FORMAT.SLIP39 : SHARE_FORMAT.GLOV_SECURE;
     this.syncEncryptionSectionVisibility();
+    this.syncBip39PassphraseUI();
+  }
+
+  initBip39PassphraseListeners() {
+    const mode = getElement('#bip39PassphraseMode');
+    const form = getElement('#bip39PassphraseFields');
+    if (mode) addEvent(mode, 'change', () => this.syncBip39PassphraseUI());
+    if (form) addEvent(form, 'submit', (event) => event.preventDefault());
+    this.syncBip39PassphraseUI();
+  }
+
+  syncBip39PassphraseUI() {
+    const mode = getElement('#bip39PassphraseMode')?.value || 'none';
+    const isSlip39 = this.selectedBackupFormat === SHARE_FORMAT.SLIP39;
+    const includedOption = getElement('#bip39PassphraseIncludedOption');
+    if (includedOption) includedOption.disabled = isSlip39;
+    toggleElement(getElement('#bip39PassphraseFields'), mode === 'included' && !isSlip39);
+    toggleElement(getElement('#bip39PassphraseSeparateHint'), mode === 'separate');
+    toggleElement(getElement('#bip39PassphraseFormatHint'), isSlip39 && mode !== 'none');
+    // Never silently change an included backup into a separate one on format change.
+    // Clear fields only when the user explicitly stops including the passphrase.
+    if (mode !== 'included') this.clearBip39PassphraseInputs();
+  }
+
+  clearBip39PassphraseInputs() {
+    for (const selector of ['#bip39Passphrase', '#bip39PassphraseConfirm']) {
+      const input = getElement(selector);
+      if (input) input.value = '';
+    }
+  }
+
+  getBip39PassphraseOptions(format) {
+    const bip39PassphraseMode = getElement('#bip39PassphraseMode')?.value || 'none';
+    if (!['none', 'separate', 'included'].includes(bip39PassphraseMode)) {
+      throw new Error(t('bip39Passphrase.invalidMode'));
+    }
+    if (bip39PassphraseMode !== 'included') return { bip39PassphraseMode };
+    if (format === SHARE_FORMAT.SLIP39) throw new Error(t('bip39Passphrase.formatHint'));
+
+    const bip39Passphrase = getElement('#bip39Passphrase')?.value;
+    const confirmation = getElement('#bip39PassphraseConfirm')?.value;
+    if (typeof bip39Passphrase !== 'string' || bip39Passphrase.length === 0) {
+      throw new Error(t('bip39Passphrase.required'));
+    }
+    if (bip39Passphrase !== confirmation) throw new Error(t('bip39Passphrase.mismatch'));
+    return { bip39PassphraseMode, bip39Passphrase };
+  }
+
+  getBip39BackupSummaryKey() {
+    if (this.currentBip39PassphraseMode === 'included') return 'bip39Passphrase.summaryIncluded';
+    if (this.currentBip39PassphraseMode === 'separate') return 'bip39Passphrase.summarySeparate';
+    return 'bip39Passphrase.summaryNone';
   }
 
   syncEncryptionSectionVisibility() {
     const encryptionSection = getElement(SELECTORS.ENCRYPTION_SECTION);
     const enableEncryptionCheckbox = getElement(SELECTORS.ENABLE_ENCRYPTION);
     const encryptionFields = getElement(SELECTORS.ENCRYPTION_FIELDS);
-    const isGlovMode = this.currentFormat === SHARE_FORMAT.GLOV_SECURE;
+    const isGlovMode = this.selectedBackupFormat === SHARE_FORMAT.GLOV_SECURE;
 
     if (encryptionSection) {
       toggleElement(encryptionSection, isGlovMode);
@@ -227,18 +281,21 @@ export class ShareManager {
       }
 
       const normalizedFormat = format === SHARE_FORMAT.SLIP39 ? SHARE_FORMAT.SLIP39 : SHARE_FORMAT.GLOV_SECURE;
+      const passphraseOptions = this.getBip39PassphraseOptions(normalizedFormat);
       const mnemonic = words.join(' ');
       const exportResult = await exportShares({
         mnemonic,
         total: totalShares,
         threshold,
         format: normalizedFormat,
+        ...passphraseOptions,
       });
 
       this.currentShares = exportResult.shares;
       this.currentThreshold = threshold;
       this.currentTotal = totalShares;
       this.currentFormat = normalizedFormat;
+      this.currentBip39PassphraseMode = passphraseOptions.bip39PassphraseMode;
       this.encryptedShares = []; // reset encrypted cache
       this.copiedShares.clear(); // reset copy-state
 
@@ -271,6 +328,12 @@ export class ShareManager {
     });
 
     toggleElement(resultDiv, true);
+    const summary = getElement('#bip39BackupSummary');
+    if (summary) {
+      summary.setAttribute('data-i18n', this.getBip39BackupSummaryKey());
+      summary.textContent = t(this.getBip39BackupSummaryKey());
+      toggleElement(summary, true);
+    }
   }
 
   /**
@@ -451,6 +514,8 @@ export class ShareManager {
    */
   formatShareFileContent(fileData) {
     let content = `${t('fileTemplate.appName')} ${t('share', fileData.index)}\n${'='.repeat(50)}\n\n`;
+
+    content += `${t(this.getBip39BackupSummaryKey())}\n\n`;
 
     content += `${t('fileTemplate.shareContent')}:\n${fileData.content}\n\n${'='.repeat(50)}\n${t('fileTemplate.generatedTime')}: ${fileData.timestamp}\n\n${t(
       'fileTemplate.securityTips',
@@ -635,7 +700,7 @@ export class ShareManager {
    * @param {number} usedShares
    * @param {number} threshold
    */
-  displayRecoverResult(mnemonic, usedShares, threshold) {
+  displayRecoverResult(mnemonic, usedShares, threshold, backup = {}) {
     // Decide which tab result area to use
     const activeTabBtn = getElement('.tab-btn.active');
     let resultDiv;
@@ -668,6 +733,59 @@ export class ShareManager {
     `;
 
     setHTML(resultDiv, resultHTML);
+    this.displayRecoveredPassphrase(resultDiv, backup);
+  }
+
+  displayRecoveredPassphrase(resultDiv, backup) {
+    const section = createElement('div', ['recovered-passphrase']);
+    const hint = createElement('p');
+    const included = backup.bip39PassphraseMode === 'included';
+    const hintKey = included
+      ? 'bip39Passphrase.recoveredIncluded'
+      : backup.bip39PassphraseMode === 'separate'
+        ? 'bip39Passphrase.recoveredSeparate'
+        : 'bip39Passphrase.recoveredUnknown';
+    hint.setAttribute('data-i18n', hintKey);
+    hint.textContent = t(hintKey);
+    section.appendChild(hint);
+
+    if (included) {
+      const value = createElement('pre', ['recovered-passphrase-value']);
+      value.textContent = backup.bip39Passphrase;
+      value.id = `${resultDiv.id || 'recovery'}-bip39-passphrase`;
+      toggleElement(value, false);
+
+      const reveal = createElement('button', ['download-btn']);
+      reveal.type = 'button';
+      reveal.setAttribute('data-i18n', 'bip39Passphrase.show');
+      reveal.textContent = t('bip39Passphrase.show');
+      reveal.setAttribute('aria-controls', value.id);
+      reveal.setAttribute('aria-expanded', 'false');
+      addEvent(reveal, 'click', () => {
+        const visible = value.style.display === 'none';
+        toggleElement(value, visible);
+        const key = visible ? 'bip39Passphrase.hide' : 'bip39Passphrase.show';
+        reveal.setAttribute('data-i18n', key);
+        reveal.textContent = t(key);
+        reveal.setAttribute('aria-expanded', String(visible));
+      });
+
+      const copy = createElement('button', ['copy-btn']);
+      copy.type = 'button';
+      copy.setAttribute('data-i18n', 'bip39Passphrase.copy');
+      copy.textContent = t('bip39Passphrase.copy');
+      addEvent(copy, 'click', async () => {
+        if (await copyToClipboard(backup.bip39Passphrase)) {
+          this.showSuccess(t('success.copySuccess'));
+        } else {
+          this.showError(t('errors.copyFailed'));
+        }
+      });
+      section.appendChild(reveal);
+      section.appendChild(copy);
+      section.appendChild(value);
+    }
+    resultDiv.appendChild(section);
   }
 
   /**
@@ -870,6 +988,7 @@ export class ShareManager {
       recovered.mnemonic,
       recovered.usedShares || finalShares.length,
       recovered.threshold || finalShares.length,
+      recovered,
     );
   }
 
@@ -922,7 +1041,7 @@ export class ShareManager {
     const message = error?.message || t('errors.invalidShareFormat');
     if (error?.code === 'INVALID_RECOVERED_MNEMONIC_CHECKSUM') {
       this.displayRecoverError(t('errors.invalidMnemonicChecksum'));
-    } else if (error?.code === 'INVALID_RECOVERED_MNEMONIC') {
+    } else if (error?.code === 'INVALID_RECOVERED_MNEMONIC' || error?.code === 'INVALID_BIP39_BACKUP') {
       this.displayRecoverError(t('errors.invalidShareFormat'));
     } else if (/cannot mix glov secure shards and slip-39 shares/i.test(message)) {
       this.displayRecoverError(t('errors.mixedGlovAndSlip39'));
@@ -1039,6 +1158,7 @@ export class ShareManager {
   <div class="sheet">
     <h1>${t('qr.popupHeading')}</h1>
     <div class="mode"><strong>${mode}</strong> — ${qrData.recommendation}</div>
+    <p>${t(this.getBip39BackupSummaryKey())}</p>
     <div class="meta">
       <div><strong>${t('qr.shardNumberLabel')}</strong> ${meta.index || shareIndex}</div>
       <div><strong>${t('qr.totalShardsLabel')}</strong> ${meta.total || t('qr.notAvailable')}</div>
@@ -1086,6 +1206,7 @@ export class ShareManager {
    * Cleanup resources
    */
   destroy() {
+    this.clearBip39PassphraseInputs();
     this.currentShares = [];
     this.currentThreshold = 0;
     this.copiedShares.clear();

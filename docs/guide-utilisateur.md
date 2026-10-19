@@ -33,7 +33,18 @@ Recommandation:
    - `Total Shares` (3 a 7)
    - `Shares Required for Recovery` (seuil)
 4. Choisir le format de backup.
-5. Cliquer sur `Generate Shares`.
+5. Choisir éventuellement le mode de sauvegarde de la passphrase BIP-39.
+6. Cliquer sur `Generate Shares`.
+
+### Passphrase BIP-39 facultative (« 25ᵉ mot »)
+
+- **Sans sauvegarde de passphrase** : conserve le fonctionnement habituel, avec les mots uniquement.
+- **Conserver séparément** : ne saisissez pas la passphrase dans cet outil. Conservez-la ailleurs pour la saisir dans votre wallet BIP-39 après récupération des mots. En GLOV Secure, un rappel est enregistré dans le secret réparti entre les fragments. En SLIP-39, seuls les mots sont sauvegardés : la récupération ne peut pas identifier si vous utilisiez une passphrase.
+- **Inclure dans les fragments** : disponible en GLOV Secure uniquement. Saisissez et confirmez la passphrase exacte. Les mots et la passphrase sont répartis ensemble ; le nombre requis de fragments permet de récupérer les deux. La passphrase n’apparaît pas dans les métadonnées des fragments ni en clair sur les exports imprimés.
+
+La passphrase peut être une phrase entière. La casse, les espaces et les caractères Unicode sont conservés exactement. Le wallet BIP-39 applique la normalisation NFKD lors de la dérivation ; la sauvegarde ne réécrit pas le texte d’origine. La passphrase est distincte du mot de passe GPG et d’une passphrase SLIP-39. Une autre passphrase ouvre un autre wallet : cet outil ne modifie pas la passphrase d’un wallet existant et ne vérifie pas le wallet correspondant.
+
+Ces nouveaux modes GLOV nécessitent cette version mise à jour de l’application pour la récupération. Conservez une copie hors ligne de l’application. Les anciens fragments sans passphrase restent récupérables.
 
 ### 3.1 En mode GLOV Secure
 
@@ -61,6 +72,8 @@ Important:
 - Le mode SLIP-39 n'active pas l'export `.gpg` dans cette version.
 
 ## 4. Recuperation
+
+Si la passphrase était incluse, le résultat propose de l’afficher ou de la copier séparément des mots. Si elle était conservée séparément, elle reste nécessaire dans le wallet BIP-39 d’origine et n’est pas récupérable à partir des fragments.
 
 Deux modes d'entree:
 
@@ -118,4 +131,3 @@ Message d'erreur cle:
 
 - Les options de chiffrement `.gpg` s'appliquent au format GLOV Secure.
 - Le mode SLIP-39 est volontairement separe pour l'interoperabilite wallet.
-

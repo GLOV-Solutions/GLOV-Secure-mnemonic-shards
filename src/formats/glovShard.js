@@ -1,5 +1,6 @@
 import { split, combine } from 'shamir-secret-sharing';
 import { validateAndNormalizeShareObjects } from '../utils/validation.js';
+import { encodeBip39Backup, decodeBip39Backup } from './bip39Backup.js';
 
 function generateShareSetId() {
   if (globalThis.crypto && typeof globalThis.crypto.randomUUID === 'function') {
@@ -19,8 +20,8 @@ function encodeShareBytes(bytes) {
   return btoa(String.fromCharCode(...bytes));
 }
 
-export async function exportGlovShares({ mnemonic, total, threshold }) {
-  const secretBytes = new TextEncoder().encode(mnemonic);
+export async function exportGlovShares({ mnemonic, total, threshold, ...passphraseOptions }) {
+  const secretBytes = new TextEncoder().encode(encodeBip39Backup(mnemonic, passphraseOptions));
   const rawShares = await split(secretBytes, total, threshold);
   const setId = generateShareSetId();
 
@@ -56,11 +57,11 @@ export async function recoverGlovMnemonic({ shares }) {
     .map((entry) => entry.bytes);
 
   const recoveredBytes = await combine(shareBytes);
-  const mnemonic = new TextDecoder().decode(recoveredBytes).trim();
+  const backup = decodeBip39Backup(new TextDecoder('utf-8', { fatal: true }).decode(recoveredBytes));
 
   return {
     format: 'glov',
-    mnemonic,
+    ...backup,
     threshold: strictValidation.threshold,
     usedShares: strictValidation.shares.length,
     total: strictValidation.total,

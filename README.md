@@ -5,6 +5,7 @@ Privacy‑first, offline tool to split a BIP‑39 mnemonic into multiple shards 
 - 12 or 24 words, 3–7 total shards, 2–5 recovery threshold
 - Full BIP‑39 mnemonic validation (wordlist + checksum), auto‑complete suggestions, duplicate detection
 - Optional AES‑256 encryption via OpenPGP
+- Optional BIP-39 passphrase: keep it separately, or split it with the mnemonic in GLOV Secure mode
 - Optional per-shard QR / Print export (plain or encrypted QR wrapper)
 - Advanced compatibility mode: SLIP-39 share generation/recovery for interoperable wallet workflows
 - No network calls; ideal for air‑gapped usage
@@ -113,6 +114,19 @@ jq -r '.dist.files[] | select(.path=="index.single.html") | .sha256' dist/manife
 - “Files” tab: drag‑and‑drop `.txt` (standard) and/or `.gpg` (encrypted) shards.
 - If `.gpg` files are present, enter the decryption password.
 - Click “Recover Mnemonic” once the threshold is met.
+- Included BIP-39 passphrases can be revealed or copied separately from the words. Separately stored passphrases must still be entered in the original BIP-39 wallet.
+
+### BIP-39 passphrase ("25th word")
+
+Before generating shards, choose the optional passphrase backup mode:
+
+- **No passphrase backup** keeps the existing mnemonic-only format.
+- **Keep separately** never asks for or stores the passphrase. GLOV Secure records a recovery reminder inside the split secret. SLIP-39 exports mnemonic entropy only, so its recovery cannot identify whether a BIP-39 passphrase was used.
+- **Include in the shards** requires GLOV Secure and matching passphrase/confirmation fields. The words and passphrase are split together; enough shards recover both. The passphrase is never added to the public share metadata or printed outside the split secret.
+
+The passphrase may contain several words. Case, spaces and Unicode text are preserved exactly. BIP-39 wallets apply NFKD normalization when deriving the wallet; the backup does not rewrite the original text. It is distinct from GPG encryption and SLIP-39 passwords. A different passphrase opens a different wallet; this app does not modify an existing wallet or verify which wallet a passphrase opens.
+
+Backups using the new GLOV passphrase modes require this updated app to recover. Keep an offline copy of the matching app alongside your backup procedure. Existing mnemonic-only shards remain recoverable.
 - Recovery format detection badge:
   - `Detected format: GLOV Secure shards`
   - `Detected format: GLOV Secure encrypted shards`

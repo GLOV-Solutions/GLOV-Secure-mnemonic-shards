@@ -164,6 +164,33 @@
             <!-- Inputs are generated dynamically -->
           </div>
 
+          <div class="bip39-passphrase-section">
+            <div class="control-group">
+              <label for="bip39PassphraseMode" data-i18n="bip39Passphrase.title">Optional BIP-39 passphrase (25th word)</label>
+              <p data-i18n="bip39Passphrase.description">A passphrase can be a whole sentence. It is distinct from the GPG password. A different passphrase opens a different wallet.</p>
+              <select id="bip39PassphraseMode" aria-describedby="bip39PassphraseHelp">
+                <option value="none" data-i18n="bip39Passphrase.none">No passphrase backup</option>
+                <option value="separate" data-i18n="bip39Passphrase.separate">Keep the passphrase separately</option>
+                <option value="included" id="bip39PassphraseIncludedOption" data-i18n="bip39Passphrase.included">Include the passphrase in the shards (GLOV Secure)</option>
+              </select>
+            </div>
+            <p id="bip39PassphraseHelp" data-i18n="bip39Passphrase.help">This tool backs up your wallet information; it does not change an existing wallet's passphrase.</p>
+            <div id="bip39PassphraseSeparateHint" class="alert alert-info" style="display: none" data-i18n="bip39Passphrase.separateHint">Do not enter your passphrase here. Keep it separately and enter it in your BIP-39 wallet after recovering the words. The shards will not contain it.</div>
+            <div id="bip39PassphraseFormatHint" class="alert alert-warning" style="display: none" data-i18n="bip39Passphrase.formatHint">SLIP-39 backs up the mnemonic entropy only. Keep the BIP-39 passphrase separately, or select GLOV Secure to include it.</div>
+            <form id="bip39PassphraseFields" class="encryption-fields" style="display: none" autocomplete="off" novalidate>
+              <div class="alert alert-warning" data-i18n="bip39Passphrase.includedHint">Anyone with enough shards can recover both the words and the passphrase. Use the exact passphrase of the wallet you want to back up.</div>
+              <div class="control-group">
+                <label for="bip39Passphrase" data-i18n="bip39Passphrase.label">BIP-39 passphrase</label>
+                <input type="password" id="bip39Passphrase" class="password-input" autocomplete="new-password" spellcheck="false" autocapitalize="off" autocorrect="off" aria-describedby="bip39PassphraseExactHint" />
+              </div>
+              <div class="control-group">
+                <label for="bip39PassphraseConfirm" data-i18n="bip39Passphrase.confirm">Confirm the BIP-39 passphrase</label>
+                <input type="password" id="bip39PassphraseConfirm" class="password-input" autocomplete="new-password" spellcheck="false" autocapitalize="off" autocorrect="off" />
+              </div>
+              <small id="bip39PassphraseExactHint" data-i18n="bip39Passphrase.exactHint">Case and spaces matter. The passphrase is preserved exactly; do not add it to the mnemonic word grid.</small>
+            </form>
+          </div>
+
           <!-- Removed inline onclick; JS attaches listener -->
           <button class="action-btn" id="generateBtn" data-i18n="generateBtn">
             Generate Shares
@@ -173,6 +200,7 @@
         <!-- Generated shares result section -->
         <div id="sharesResult" style="display: none">
           <div class="section-title" data-i18n="sharesTitle">Generated Shares</div>
+          <div id="bip39BackupSummary" class="alert alert-info" style="display: none" role="status"></div>
 
           <!-- Encryption options (OpenPGP) -->
           <div class="encryption-section" id="encryptionSection">

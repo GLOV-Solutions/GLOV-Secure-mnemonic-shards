@@ -1321,6 +1321,31 @@ select:hover {
   margin-bottom: var(--space-lg);
 }
 
+.bip39-passphrase-section {
+  margin: var(--space-lg) 0;
+  padding: var(--space-lg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.bip39-passphrase-section p {
+  margin: var(--space-sm) 0;
+  color: var(--color-text-secondary);
+}
+
+.recovered-passphrase {
+  margin-top: var(--space-lg);
+}
+
+.recovered-passphrase-value {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: var(--space-md);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  user-select: all;
+}
+
 .section-subtitle {
   font-size: var(--font-size-lg);
   color: var(--color-text);

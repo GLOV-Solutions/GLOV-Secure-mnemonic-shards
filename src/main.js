@@ -87,6 +87,7 @@ class MnemonicSplitApp {
 
     // Encryption listeners inside ShareManager (kept)
     this.shareManager.initEncryptionListeners();
+    this.shareManager.initBip39PassphraseListeners();
     this.updateMnemonicGenerationUI();
 
     // Hard-disable encryption UI when WebCrypto isn't available (HTTP on ESP32)
