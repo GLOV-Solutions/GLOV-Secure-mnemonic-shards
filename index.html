@@ -11,8 +11,8 @@
     <link rel="icon" type="image/x-icon" href="./favicon.ico" />
 
     <title>GLOV Secure - Mnemonic Shards (Offline Shamir & Optional SLIP-39)</title>
-    <script type="module" crossorigin src="./assets/index-Cvu76hV8.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-Cr0WTPQm.css">
+    <script type="module" crossorigin src="./assets/index--PUURW5q.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-fP2T7pQc.css">
   </head>
   <body data-theme="dark">
     <div class="container">
@@ -132,6 +132,29 @@
               <small class="mnemonic-generation-hint" id="mnemonicGenerationHint">
                 Generate a valid BIP-39 mnemonic phrase, or fill the words manually below.
               </small>
+              <div id="mnemonicEntropy" class="mnemonic-entropy" style="display: none" role="status" aria-live="polite" aria-atomic="true">
+                <div class="mnemonic-entropy-heading">
+                  <span data-i18n="mnemonicEntropy.title">BIP-39 entropy at generation</span>
+                  <strong id="mnemonicEntropyBits"></strong>
+                </div>
+                <p id="mnemonicEntropyDetails"></p>
+                <dl class="mnemonic-entropy-facts">
+                  <div>
+                    <dt data-i18n="mnemonicEntropy.sourceLabel">Random source</dt>
+                    <dd><code>crypto.getRandomValues()</code></dd>
+                  </div>
+                  <div>
+                    <dt data-i18n="mnemonicEntropy.locationLabel">Generation</dt>
+                    <dd data-i18n="mnemonicEntropy.location">Locally on this device</dd>
+                  </div>
+                </dl>
+                <p data-i18n="mnemonicEntropy.sourceExplanation">Cryptographic randomness supplied by your browser through Web Crypto. Generation stops if this source is unavailable.</p>
+                <small data-i18n="mnemonicEntropy.scope">The checksum and any BIP-39 passphrase are not counted in this entropy.</small>
+                <details>
+                  <summary data-i18n="mnemonicEntropy.explainLabel">What does this number mean?</summary>
+                  <p data-i18n="mnemonicEntropy.explain">This number describes the random input used to generate the phrase. It is not a measurement or independent audit of your browser's random generator.</p>
+                </details>
+              </div>
               <label class="checkbox-container">
                 <input type="checkbox" id="autoShardAfterMnemonic" />
                 <span class="checkmark"></span>
