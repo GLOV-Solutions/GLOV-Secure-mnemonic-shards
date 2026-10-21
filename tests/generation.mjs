@@ -4,6 +4,7 @@ import { mnemonicToSeedSync } from '@scure/bip39';
 import { combine } from 'shamir-secret-sharing';
 import { PasswordDialog } from '../src/components/PasswordDialog.js';
 import { ShareManager } from '../src/components/ShareManager.js';
+import { i18n } from '../src/utils/i18n.js';
 import { decryptWithPassword, encryptWithPassword } from '../src/utils/encryption.js';
 import {
   detectShareCollectionFormat,
@@ -744,6 +745,89 @@ async function testBip39PassphraseUI() {
   }
 }
 
+async function testGeneratedMnemonicEntropyUI() {
+  const previousDocument = globalThis.document;
+  const previousWindow = globalThis.window;
+  const previousLanguage = i18n.currentLanguage;
+  const cryptoDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'crypto');
+  const elements = new Map();
+  for (const id of ['wordsGrid', 'generateMnemonicBtn', 'autoShardAfterMnemonic', 'mnemonicEntropy', 'mnemonicEntropyBits', 'mnemonicEntropyDetails']) {
+    elements.set(`#${id}`, createFakeElement());
+  }
+  globalThis.document = {
+    querySelector: (selector) => elements.get(selector) || null,
+    addEventListener() {},
+  };
+  globalThis.window = { addEventListener() {} };
+  try {
+    await import('../src/main.js');
+    const app = Object.create(globalThis.window.MnemonicSplitApp.prototype);
+    let words = [];
+    let shardGenerations = 0;
+    let generationError = null;
+    app.currentWordCount = 12;
+    app.generatedMnemonic = null;
+    app.mnemonicInput = {
+      getWords: () => words,
+      setWords(next) { words = next.slice(); return true; },
+      setWordCount() {},
+    };
+    app.shareManager = {
+      showSuccess() {},
+      showError(message) { generationError = message; },
+      hideAllAlerts() {},
+    };
+    app.updateWordCountButtons = () => {};
+    app.handleGenerateShares = async () => { shardGenerations++; };
+    app.setupEventListeners();
+    const panel = elements.get('#mnemonicEntropy');
+    const bits = elements.get('#mnemonicEntropyBits');
+    const details = elements.get('#mnemonicEntropyDetails');
+    const grid = elements.get('#wordsGrid');
+    i18n.currentLanguage = 'en';
+    app.updateMnemonicGenerationUI();
+    assert.equal(panel.style.display, 'none', 'manual input must not claim generated entropy');
+    await app.handleGenerateMnemonic();
+    assert.equal(panel.style.display, '');
+    assert.equal(bits.textContent, '128 bits');
+    assert.match(details.textContent, /16 random bytes.*12 words.*4 checksum bits/);
+    grid.listeners.click();
+    assert.equal(panel.style.display, '', 'focusing an unchanged phrase must preserve its generation info');
+    i18n.currentLanguage = 'fr';
+    app.updateMnemonicGenerationUI();
+    assert.match(details.textContent, /16 octets aléatoires.*12 mots.*4 bits de contrôle/);
+
+    for (const event of ['input', 'paste', 'click']) {
+      words[0] = words[0] === 'abandon' ? 'ability' : 'abandon';
+      grid.listeners[event]();
+      assert.equal(panel.style.display, 'none', `${event} edits must clear generation provenance`);
+      assert.equal(app.generatedMnemonic, null);
+      await app.handleGenerateMnemonic();
+    }
+    app.setWordCount(24);
+    assert.equal(panel.style.display, 'none', 'changing word count must clear the old entropy');
+    elements.get('#autoShardAfterMnemonic').checked = true;
+    await app.handleGenerateMnemonic();
+    assert.equal(shardGenerations, 1);
+    assert.equal(panel.style.display, '', 'automatic shards must not replace the entropy display');
+    assert.equal(bits.textContent, '256 bits');
+    assert.match(details.textContent, /32 octets aléatoires.*24 mots.*8 bits de contrôle/);
+
+    Object.defineProperty(globalThis, 'crypto', { configurable: true, value: {} });
+    await app.handleGenerateMnemonic();
+    assert.ok(generationError, 'unavailable secure randomness must report generation failure');
+    assert.equal(panel.style.display, 'none', 'failed generation must not show old entropy');
+  } finally {
+    i18n.currentLanguage = previousLanguage;
+    if (cryptoDescriptor) Object.defineProperty(globalThis, 'crypto', cryptoDescriptor);
+    else delete globalThis.crypto;
+    if (previousDocument === undefined) delete globalThis.document;
+    else globalThis.document = previousDocument;
+    if (previousWindow === undefined) delete globalThis.window;
+    else globalThis.window = previousWindow;
+  }
+}
+
 async function run() {
   await testPasswordDialogVisibility();
   await testGlovGeneration();
@@ -756,6 +840,7 @@ async function run() {
   await testBip39PassphraseBackups();
   await testInvalidBip39BackupPayloads();
   await testBip39PassphraseUI();
+  await testGeneratedMnemonicEntropyUI();
   testSlip39MetadataCompatibility();
   console.log('generation: all tests passed');
 }

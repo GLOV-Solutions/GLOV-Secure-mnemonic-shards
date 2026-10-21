@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { wordlist as canonicalWordlist } from '@scure/bip39/wordlists/english';
 import { BIP39_WORDLIST } from '../src/constants/bip39-words.js';
-import { generateMnemonicWords } from '../src/utils/mnemonic.js';
+import { generateMnemonicWords, getMnemonicEntropyBits } from '../src/utils/mnemonic.js';
 import {
   analyzePastedShareFormats,
   normalizeShardInput,
@@ -58,6 +58,41 @@ function testMnemonicGeneration() {
       assert.equal(validation.isValid, true, `generated ${wordCount}-word mnemonic should validate`);
       assert.equal(validation.hasChecksumError, false, 'generated mnemonic checksum should be valid');
     }
+  }
+}
+
+function testMnemonicRandomSource() {
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'crypto');
+  const originalCrypto = globalThis.crypto;
+  const requests = [];
+  try {
+    Object.defineProperty(globalThis, 'crypto', {
+      configurable: true,
+      value: {
+        getRandomValues(bytes) {
+          requests.push(bytes.byteLength);
+          return originalCrypto.getRandomValues(bytes);
+        },
+      },
+    });
+    for (const wordCount of [12, 24]) {
+      const words = generateMnemonicWords(wordCount);
+      assert.equal(validateMnemonic(words).isValid, true);
+      assert.equal(getMnemonicEntropyBits(wordCount), requests.at(-1) * 8);
+    }
+    assert.deepEqual(requests, [16, 32], 'entropy must come from the actual Web Crypto byte request');
+    assert.throws(() => getMnemonicEntropyBits(15), /unsupported mnemonic word count/i);
+    Object.defineProperty(globalThis, 'crypto', { configurable: true, value: {} });
+    assert.throws(() => generateMnemonicWords(24), /secure random source is not available/i);
+    const sourceFailure = new Error('Random source failure');
+    Object.defineProperty(globalThis, 'crypto', {
+      configurable: true,
+      value: { getRandomValues() { throw sourceFailure; } },
+    });
+    assert.throws(() => generateMnemonicWords(12), (error) => error === sourceFailure);
+  } finally {
+    if (descriptor) Object.defineProperty(globalThis, 'crypto', descriptor);
+    else delete globalThis.crypto;
   }
 }
 
@@ -160,6 +195,7 @@ function testQrWrappersAndLegacyCompatibility() {
 async function run() {
   testCanonicalWordlist();
   testMnemonicGeneration();
+  testMnemonicRandomSource();
   testPastedFormatAnalysis();
   testShareSetConsistency();
   testQrWrappersAndLegacyCompatibility();

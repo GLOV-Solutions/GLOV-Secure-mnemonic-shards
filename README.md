@@ -23,7 +23,7 @@ Privacy‑first, offline tool to split a BIP‑39 mnemonic into multiple shards 
 
 ## Requirements
 
-- Node.js 20.19+ or 22.12+
+- Node.js **24.22.1+ within 24.x** (recommended, pinned in `.nvmrc`), or **26.12.1+ within 26.x**. These minimums include the October 21, 2026 Node.js security fixes. CI and both Docker stages use 24.22.1.
 - Docker (optional) for containerized deployment
 
 ## Quick Start
@@ -42,6 +42,18 @@ npm ci
 npm run dev
 # Open http://localhost:5173
 ```
+
+With nvm installed, run `nvm install && nvm use` before installing dependencies. Node 20 and older unpatched Node 22/24/26 runtimes are outside the supported project configuration.
+
+### Generation transparency
+
+After generating a mnemonic, the app displays its BIP-39 input size (128 bits / 16 random bytes for 12 words, or 256 bits / 32 random bytes for 24), checksum size, and the source `crypto.getRandomValues()` (browser Web Crypto). Generation runs locally and fails if this cryptographic source is unavailable. The panel remains visible during automatic shard generation and is cleared when the words are edited or replaced.
+
+These are the random input sizes used by the generator, not a statistical measurement of a single phrase or an audit of the browser. Checksum bits and the optional passphrase are excluded. See the [Web Crypto specification](https://www.w3.org/TR/2017/REC-WebCryptoAPI-20170126/#Crypto-method-getRandomValues).
+
+The [October 21, 2026 Node.js advisory](https://nodejs.org/en/blog/vulnerability/october-2026-security-releases) includes CVE-2026-106074: repeated cached `randomUUID()` / `randomInt()` values in Node startup snapshots and single executable applications. The browser mnemonic generator uses `getRandomValues()` and this repository does not create Node startup snapshots or single executable applications. Node is still used for builds, tooling and the Docker static server, so these runtimes must use a patched version. This scope assessment does not establish that every dependency or deployment is free of vulnerabilities.
+
+The [security review](docs/security-review-2026-10-21.md) records the checks and remaining npm alerts, including development dependencies that can contribute code to the browser bundle.
 
 ### Static file
 ```bash

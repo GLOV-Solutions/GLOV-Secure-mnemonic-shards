@@ -1,6 +1,12 @@
 import { entropyToMnemonic } from '@scure/bip39';
 import { wordlist as englishWordlist } from '@scure/bip39/wordlists/english';
 
+export function getMnemonicEntropyBits(wordCount) {
+  if (wordCount === 12) return 128;
+  if (wordCount === 24) return 256;
+  throw new Error('Unsupported mnemonic word count.');
+}
+
 /**
  * Generate a BIP-39 mnemonic in English using 128 bits (12 words)
  * or 256 bits (24 words).
@@ -8,7 +14,7 @@ import { wordlist as englishWordlist } from '@scure/bip39/wordlists/english';
  * @returns {string[]}
  */
 export function generateMnemonicWords(wordCount) {
-  const entropyBits = wordCount === 24 ? 256 : 128;
+  const entropyBits = getMnemonicEntropyBits(wordCount);
   const entropyBytes = entropyBits / 8;
 
   if (

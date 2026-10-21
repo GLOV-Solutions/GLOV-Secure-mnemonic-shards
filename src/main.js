@@ -10,7 +10,7 @@ import { getElement, addEvent, toggleElement, toggleClass } from './utils/dom.js
 import { APP_CONFIG, MNEMONIC_CONFIG, SELECTORS, CSS_CLASSES } from './constants/index.js';
 import { i18n } from './utils/i18n.js';
 import { LANGUAGES } from './constants/i18n.js';
-import { generateMnemonicWords } from './utils/mnemonic.js';
+import { generateMnemonicWords, getMnemonicEntropyBits } from './utils/mnemonic.js';
 
 /**
  * Returns true if WebCrypto (crypto.subtle) is available in a secure context.
@@ -68,6 +68,7 @@ class MnemonicSplitApp {
     this.recoveryTabManager = new RecoveryTabManager();
     this.currentWordCount = MNEMONIC_CONFIG.DEFAULT_WORD_COUNT;
     this.currentBackupFormat = 'glov';
+    this.generatedMnemonic = null;
 
     this.init();
   }
@@ -153,6 +154,14 @@ class MnemonicSplitApp {
     const generateMnemonicBtn = getElement(SELECTORS.GENERATE_MNEMONIC_BTN);
     if (generateMnemonicBtn) {
       addEvent(generateMnemonicBtn, 'click', () => this.handleGenerateMnemonic());
+    }
+
+    // A manual edit or paste no longer has the provenance of our generated phrase.
+    const wordsGrid = getElement(SELECTORS.WORDS_GRID);
+    if (wordsGrid) {
+      for (const event of ['input', 'paste', 'click']) {
+        addEvent(wordsGrid, event, () => this.updateMnemonicEntropyUI());
+      }
     }
 
     // Recover mnemonic
@@ -276,6 +285,21 @@ class MnemonicSplitApp {
     if (button) button.textContent = messages.button;
     if (hint) hint.textContent = messages.hint;
     if (autoShardLabel) autoShardLabel.textContent = messages.autoShard;
+    this.updateMnemonicEntropyUI();
+  }
+
+  updateMnemonicEntropyUI() {
+    const panel = getElement('#mnemonicEntropy');
+    const matchesGeneratedPhrase = !!this.generatedMnemonic
+      && this.mnemonicInput.getWords().join(' ') === this.generatedMnemonic;
+    if (!matchesGeneratedPhrase) this.generatedMnemonic = null;
+    toggleElement(panel, matchesGeneratedPhrase);
+    if (!panel || !matchesGeneratedPhrase) return;
+
+    const wordCount = this.generatedMnemonic.split(' ').length;
+    const bits = getMnemonicEntropyBits(wordCount);
+    getElement('#mnemonicEntropyBits').textContent = `${bits} bits`;
+    getElement('#mnemonicEntropyDetails').textContent = i18n.t('mnemonicEntropy.details', bits / 8, wordCount, bits / 32);
   }
 
   updateTotalSharesOptions() {
@@ -334,8 +358,10 @@ class MnemonicSplitApp {
   setWordCount(count) {
     if (!MNEMONIC_CONFIG.WORD_COUNTS.includes(count)) return;
 
+    this.generatedMnemonic = null;
     this.currentWordCount = count;
     this.mnemonicInput.setWordCount(count);
+    this.updateMnemonicEntropyUI();
     this.updateWordCountButtons();
     this.shareManager.hideAllAlerts();
   }
@@ -393,6 +419,8 @@ class MnemonicSplitApp {
 
   async handleGenerateMnemonic() {
     const messages = this.getMnemonicGenerationMessages();
+    this.generatedMnemonic = null;
+    this.updateMnemonicEntropyUI();
 
     try {
       const words = generateMnemonicWords(this.currentWordCount);
@@ -403,6 +431,8 @@ class MnemonicSplitApp {
         return;
       }
 
+      this.generatedMnemonic = words.join(' ');
+      this.updateMnemonicEntropyUI();
       this.shareManager.showSuccess(messages.generated);
 
       const autoShard = getElement(SELECTORS.AUTO_SHARD_AFTER_MNEMONIC);
@@ -486,6 +516,7 @@ class MnemonicSplitApp {
   }
 
   destroy() {
+    this.generatedMnemonic = null;
     this.mnemonicInput.destroy();
     this.shareManager.destroy();
     if (this.recoveryTabManager) this.recoveryTabManager.destroy();

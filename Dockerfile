@@ -1,5 +1,6 @@
 # Multi-stage Dockerfile for MnemonicShards
-FROM node:22-alpine AS builder
+ARG NODE_VERSION=24.22.1
+FROM node:${NODE_VERSION}-alpine AS builder
 
 WORKDIR /app
 
@@ -10,7 +11,7 @@ RUN npm ci
 COPY . .
 RUN npm run build
 
-FROM node:22-alpine AS runtime
+FROM node:${NODE_VERSION}-alpine AS runtime
 
 WORKDIR /app
 

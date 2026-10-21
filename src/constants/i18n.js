@@ -40,6 +40,18 @@ export const TRANSLATIONS = {
     inputTitle: 'Enter Mnemonic Phrase',
     generateBtn: 'Generate Shares',
 
+    mnemonicEntropy: {
+      title: 'BIP-39 entropy at generation',
+      details: (bytes, words, checksum) => `${bytes} random bytes · ${words} words · ${checksum} checksum bits added`,
+      sourceLabel: 'Random source',
+      locationLabel: 'Generation',
+      location: 'Locally on this device',
+      sourceExplanation: 'Cryptographic randomness supplied by your browser through Web Crypto. Generation stops if this source is unavailable.',
+      scope: 'The checksum and any BIP-39 passphrase are not counted in this entropy.',
+      explainLabel: 'What does this number mean?',
+      explain: "This number describes the random input used to generate the phrase. It is not a measurement or independent audit of your browser's random generator.",
+    },
+
     bip39Passphrase: {
       title: 'Optional BIP-39 passphrase (25th word)',
       description: 'A passphrase can be a whole sentence. It is distinct from the GPG password. A different passphrase opens a different wallet.',
@@ -325,6 +337,18 @@ eyJ0aHJlc2hvbGQiOjMsInNoYXJlSW5kZXgiOjMsImRhdGEiOiJhYmNkZWZnaGlqa2xtbm9wcXJzdHV2
 
     inputTitle: 'Saisir la phrase mnémonique',
     generateBtn: 'Générer les shares',
+
+    mnemonicEntropy: {
+      title: 'Entropie BIP-39 à la génération',
+      details: (bytes, words, checksum) => `${bytes} octets aléatoires · ${words} mots · ${checksum} bits de contrôle ajoutés`,
+      sourceLabel: 'Source aléatoire',
+      locationLabel: 'Génération',
+      location: 'Localement sur cet appareil',
+      sourceExplanation: 'Aléa cryptographique fourni par votre navigateur via Web Crypto. La génération s’arrête si cette source est indisponible.',
+      scope: 'Les bits de contrôle et l’éventuelle passphrase BIP-39 ne sont pas comptés dans cette entropie.',
+      explainLabel: 'Que signifie ce nombre ?',
+      explain: 'Ce nombre décrit les données aléatoires utilisées pour générer la phrase. Il ne constitue pas une mesure ni un audit indépendant du générateur de votre navigateur.',
+    },
 
     bip39Passphrase: {
       title: 'Passphrase BIP-39 facultative (25ᵉ mot)',
