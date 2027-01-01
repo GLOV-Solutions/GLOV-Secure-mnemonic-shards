@@ -1,6 +1,7 @@
 import { validateMnemonic as validateBip39Mnemonic } from '@scure/bip39';
 import { wordlist as englishWordlist } from '@scure/bip39/wordlists/english';
 import { exportGlovShares, recoverGlovMnemonic } from './glovShard.js';
+import { decodeSlip39Metadata } from './slip39Metadata.js';
 import { exportSlip39Shares, recoverSlip39Mnemonic } from './slip39Shard.js';
 import { detectShareFormat, detectShareCollectionFormat, SHARE_FORMAT } from './formatDetector.js';
 
@@ -66,6 +67,32 @@ export async function exportShares({ mnemonic, total, threshold, format, ...pass
   }
 
   return exportGlovShares({ mnemonic, total, threshold, ...passphraseOptions });
+}
+
+// Exercise the normal recovery path with every share. Keep threshold - 1
+// members fixed and try each remaining share in the last position.
+export async function verifyGeneratedShares(shares, {
+  mnemonic, total, threshold, format, bip39PassphraseMode = 'none', bip39Passphrase,
+}) {
+  if (!Number.isInteger(threshold) || threshold < 2 || threshold > total
+      || shares.length !== total || new Set(shares).size !== total) return false;
+  const expectedMode = format === SHARE_FORMAT.SLIP39 || bip39PassphraseMode === 'none'
+    ? 'unknown' : bip39PassphraseMode;
+  if (format === SHARE_FORMAT.SLIP39) {
+    const groups = shares.map(decodeSlip39Metadata);
+    if (groups.some((group, i) => group?.groupThreshold !== threshold
+      || group.groupCount !== total || group.groupIndex !== i)) return false;
+  }
+  const fixed = shares.slice(0, threshold - 1);
+  for (const share of shares.slice(threshold - 1)) {
+    const restored = await recoverFromShares({ shares: [...fixed, share] });
+    if (format === SHARE_FORMAT.GLOV_SECURE
+        && (restored.total !== total || restored.threshold !== threshold)) return false;
+    if (restored.format !== format || restored.mnemonic !== mnemonic
+        || restored.bip39PassphraseMode !== expectedMode
+        || restored.bip39Passphrase !== bip39Passphrase) return false;
+  }
+  return true;
 }
 
 export function prepareSharesForRecovery(shares) {

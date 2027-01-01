@@ -31,4 +31,10 @@ jobs:
         run: npm test
 
       - name: Build
-        run: npm run build
+        run: npm run build:single
+
+      - name: Install Chromium
+        run: npx --no-install playwright-core install --with-deps chromium --only-shell
+
+      - name: Test standalone file and offline reload in Chromium
+        run: npm run test:browser

@@ -995,6 +995,23 @@ select:hover {
   font-weight: 600;
 }
 
+.session-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+  margin-bottom: var(--space-lg);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+}
+
+#offlineStatus[data-i18n="offlineReady"]::before,
+#offlineStatus[data-i18n="offlineFile"]::before {
+  content: "✓ ";
+  color: var(--color-success);
+}
+
 .clear-files-btn {
   background: var(--color-error);
   color: white;

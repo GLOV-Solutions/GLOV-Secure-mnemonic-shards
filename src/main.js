@@ -11,20 +11,7 @@ import { APP_CONFIG, MNEMONIC_CONFIG, SELECTORS, CSS_CLASSES } from './constants
 import { i18n } from './utils/i18n.js';
 import { LANGUAGES } from './constants/i18n.js';
 import { generateMnemonicWords, getMnemonicEntropyBits } from './utils/mnemonic.js';
-
-/**
- * Returns true if WebCrypto (crypto.subtle) is available in a secure context.
- * On ESP32 served over HTTP, this is typically false.
- */
-function canUseWebCrypto() {
-  return (
-    typeof window !== 'undefined' &&
-    window.isSecureContext === true &&
-    typeof globalThis !== 'undefined' &&
-    !!globalThis.crypto &&
-    !!globalThis.crypto.subtle
-  );
-}
+import { canUseWebCrypto } from './utils/security.js';
 
 // Polyfill for crypto.randomUUID (older engines or injected contexts)
 // Safe v4 UUID using crypto.getRandomValues; no inline code (CSP-friendly)
@@ -127,6 +114,11 @@ class MnemonicSplitApp {
    * Wire up DOM event listeners
    */
   setupEventListeners() {
+    addEvent('#clearSession', 'click', () => {
+      if (window.confirm(i18n.t('confirmClearSession'))) this.clearSession();
+    });
+    addEvent(SELECTORS.THRESHOLD, 'change', () => this.shareManager.invalidateShares());
+
     // Word count toggles (12 / 24)
     const words12Btn = getElement('#words12');
     const words24Btn = getElement('#words24');
@@ -136,7 +128,10 @@ class MnemonicSplitApp {
     // Total shares change => rebuild threshold options
     const totalSharesSelect = getElement(SELECTORS.TOTAL_SHARES);
     if (totalSharesSelect) {
-      addEvent(totalSharesSelect, 'change', () => this.updateThresholdOptions());
+      addEvent(totalSharesSelect, 'change', () => {
+        this.shareManager.invalidateShares();
+        this.updateThresholdOptions();
+      });
     }
 
     const backupFormatSelect = getElement(SELECTORS.BACKUP_FORMAT);
@@ -159,8 +154,11 @@ class MnemonicSplitApp {
     // A manual edit or paste no longer has the provenance of our generated phrase.
     const wordsGrid = getElement(SELECTORS.WORDS_GRID);
     if (wordsGrid) {
-      for (const event of ['input', 'paste', 'click']) {
-        addEvent(wordsGrid, event, () => this.updateMnemonicEntropyUI());
+      for (const event of ['input', 'paste', 'mnemonic-selection']) {
+        addEvent(wordsGrid, event, () => {
+          this.shareManager.invalidateShares();
+          this.updateMnemonicEntropyUI();
+        });
       }
     }
 
@@ -174,29 +172,8 @@ class MnemonicSplitApp {
     const recoverInput = getElement(SELECTORS.RECOVER_INPUT);
     if (recoverInput) {
       addEvent(recoverInput, 'input', () => {
-        if (this.recoveryTabManager) this.recoveryTabManager.validateCurrentTab();
-      });
-      addEvent(recoverInput, 'paste', () => {
-        setTimeout(() => {
-          if (this.recoveryTabManager) this.recoveryTabManager.validateCurrentTab();
-        }, 100);
-      });
-    }
-
-    // Optional: event delegation for share action buttons
-    const sharesList = getElement('#sharesList');
-    if (sharesList) {
-      addEvent(sharesList, 'click', (e) => {
-        const btn = e.target.closest('[data-action]');
-        if (!btn) return;
-        const action = btn.dataset.action;
-        const content = btn.dataset.content;
-        if (action === 'copy') {
-          this.shareManager.copyShare(btn, content);
-        } else if (action === 'download') {
-          const idx = parseInt(btn.dataset.index || '0', 10);
-          this.shareManager.downloadShare(content, idx);
-        }
+        getElement('#pasteRecoverResult').replaceChildren();
+        this.recoveryTabManager.validateCurrentTab();
       });
     }
 
@@ -249,6 +226,9 @@ class MnemonicSplitApp {
     this.updateTotalSharesOptions();
     this.updatePlaceholders();
     this.updateWordInputPlaceholders();
+    if (this.shareManager.currentThreshold) {
+      getElement('#thresholdDisplay').textContent = this.shareManager.currentThreshold;
+    }
   }
 
   getMnemonicGenerationMessages() {
@@ -353,11 +333,13 @@ class MnemonicSplitApp {
     const selected = backupFormatSelect ? backupFormatSelect.value : 'glov';
     this.currentBackupFormat = selected === 'slip39' ? 'slip39' : 'glov';
     this.shareManager.setBackupFormat(this.currentBackupFormat);
+    if (!canUseWebCrypto()) getElement(SELECTORS.ENABLE_ENCRYPTION).disabled = true;
   }
 
   setWordCount(count) {
     if (!MNEMONIC_CONFIG.WORD_COUNTS.includes(count)) return;
 
+    if (count !== this.currentWordCount) this.shareManager.invalidateShares();
     this.generatedMnemonic = null;
     this.currentWordCount = count;
     this.mnemonicInput.setWordCount(count);
@@ -419,6 +401,7 @@ class MnemonicSplitApp {
 
   async handleGenerateMnemonic() {
     const messages = this.getMnemonicGenerationMessages();
+    this.shareManager.invalidateShares();
     this.generatedMnemonic = null;
     this.updateMnemonicEntropyUI();
 
@@ -467,7 +450,7 @@ class MnemonicSplitApp {
     } finally {
       const recoverBtn = getElement(SELECTORS.RECOVER_BTN);
       if (recoverBtn) {
-        recoverBtn.disabled = false;
+        this.recoveryTabManager.validateCurrentTab();
         recoverBtn.textContent = i18n.t('recoverBtn');
       }
     }
@@ -515,11 +498,33 @@ class MnemonicSplitApp {
     };
   }
 
+  clearSession() {
+    this.generatedMnemonic = null;
+    this.shareManager.clearSession();
+    this.mnemonicInput.destroy();
+    for (const input of document.querySelectorAll('input, textarea')) {
+      if (input.type === 'checkbox') input.checked = false;
+      else input.value = '';
+    }
+    for (const id of ['pasteRecoverResult', 'uploadRecoverResult', 'recoverResult',
+      'inputErrorAlert', 'duplicateAlert', 'generalErrorAlert', 'successAlert']) {
+      getElement('#' + id).replaceChildren();
+    }
+    getElement('#enableEncryption').dispatchEvent(new Event('change'));
+    getElement('#bip39PassphraseMode').value = 'none';
+    this.shareManager.syncBip39PassphraseUI();
+    this.mnemonicInput.renderInputs();
+    this.recoveryTabManager.clearAllFiles();
+    this.recoveryTabManager.switchTab('paste');
+    this.updateMnemonicEntropyUI();
+    this.shareManager.showSuccess(i18n.t('sessionCleared'));
+  }
+
   destroy() {
     this.generatedMnemonic = null;
     this.mnemonicInput.destroy();
-    this.shareManager.destroy();
-    if (this.recoveryTabManager) this.recoveryTabManager.destroy();
+    this.shareManager.clearSession();
+    this.recoveryTabManager.destroy();
   }
 }
 
@@ -554,16 +559,47 @@ window.addEventListener('beforeunload', () => {
 
 if (typeof window !== 'undefined') {
   window.MnemonicSplitApp = MnemonicSplitApp;
-  window.app = app;
 }
 
-if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
-  window.addEventListener('load', () => {
-    const base =
-      (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.BASE_URL)
-        ? import.meta.env.BASE_URL
-        : '/';
-    const swUrl = base.replace(/\/$/, '') + '/sw.js';
-    navigator.serviceWorker.register(swUrl).catch(() => {});
+if (typeof window !== 'undefined') {
+  window.addEventListener('load', async () => {
+    const status = getElement('#offlineStatus');
+    function show(key) {
+      status.dataset.i18n = key;
+      status.textContent = i18n.t(key);
+    }
+    if (document.documentElement.hasAttribute('data-standalone')) return show('offlineFile');
+    if (!import.meta.env.PROD || !('serviceWorker' in navigator)) return show('offlineUnavailable');
+    // ready can remain pending indefinitely if an asset failed to install.
+    const timeout = setTimeout(() => show('offlineUnavailable'), 15000);
+    try {
+      const registration = await navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' });
+      const installing = registration.installing;
+      installing?.addEventListener('statechange', () => {
+        if (installing.state === 'redundant' && !navigator.serviceWorker.controller) {
+          clearTimeout(timeout);
+          show('offlineUnavailable');
+        }
+      });
+      const checkCache = () => {
+        const worker = navigator.serviceWorker.controller;
+        if (!worker || worker.scriptURL !== new URL('sw.js', registration.scope).href) return;
+        const channel = new MessageChannel();
+        channel.port1.onmessage = ({ data }) => {
+          channel.port1.close();
+          if (worker === navigator.serviceWorker.controller) {
+            clearTimeout(timeout);
+            show(data ? 'offlineReady' : 'offlineUnavailable');
+          }
+        };
+        worker.postMessage({ type: 'check-cache', version: APP_CONFIG.VERSION }, [channel.port2]);
+      };
+      navigator.serviceWorker.addEventListener('controllerchange', checkCache);
+      await navigator.serviceWorker.ready;
+      checkCache();
+    } catch {
+      clearTimeout(timeout);
+      show('offlineUnavailable');
+    }
   });
 }

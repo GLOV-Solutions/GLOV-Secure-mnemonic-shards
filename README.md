@@ -53,15 +53,14 @@ These are the random input sizes used by the generator, not a statistical measur
 
 The [October 21, 2026 Node.js advisory](https://nodejs.org/en/blog/vulnerability/october-2026-security-releases) includes CVE-2026-106074: repeated cached `randomUUID()` / `randomInt()` values in Node startup snapshots and single executable applications. The browser mnemonic generator uses `getRandomValues()` and this repository does not create Node startup snapshots or single executable applications. Node is still used for builds, tooling and the Docker static server, so these runtimes must use a patched version. This scope assessment does not establish that every dependency or deployment is free of vulnerabilities.
 
-The [security review](docs/security-review-2026-10-21.md) records the checks and remaining npm alerts, including development dependencies that can contribute code to the browser bundle.
+The [October security review](docs/security-review-2026-10-21.md) describes the dependency tree at the time. From v1.1.3, the SLIP-39 browser build uses Web Crypto for randomness and SHA-256 HMAC/PBKDF2 from @noble/hashes. It no longer bundles crypto-browserify or elliptic.
 
-### Static file
-```bash
-# Open directly in your browser
-open dist/index.html
-# or serve with any static server
-npx http-server dist -p 8080
-```
+### Offline use and session cleanup
+
+- For an isolated machine, verify the release checksum and open index.single.html directly. It includes the scripts, styles, logo, background and favicon.
+- For HTTPS or localhost, wait for **Ready for offline use** before disconnecting. The service worker checks and caches the application files under the current site path. Clearing site data removes this copy. Keep a verified standalone file with your backup procedure.
+- Before displaying shares, the app checks each one in a threshold-sized recovery set and compares the recovered phrase and any included passphrase. Changing the words, passphrase settings, format, count or threshold discards the displayed set and closes its QR windows. Never mix downloaded files from different generations.
+- **Clear session** removes the current inputs, imported files, recovery results and shares from the app. It leaves the system clipboard, downloaded files, browser cache and language preference intact. JavaScript cannot guarantee physical memory erasure.
 
 ## Production Build
 
@@ -69,7 +68,7 @@ npx http-server dist -p 8080
 ```bash
 npm run build
 ```
-Outputs to `dist/` (open `dist/index.html`).
+Outputs to `dist/`. Use `npm run preview` to serve this directory locally.
 
 ### Single‑file bundle + hash
 ```bash
@@ -190,6 +189,15 @@ Backups using the new GLOV passphrase modes require this updated app to recover.
 - `tools/hash.mjs` — SHA‑256 → `VERSION.txt`
 - `tools/manifest.mjs` — Build manifest + SHA‑256 inventory → `manifest.json`
 - `Dockerfile`, `docker-compose.yml` — Static deployment (port 8848), non‑root, read‑only FS
+
+## Offline regression tests
+
+Run the following after npm ci. Chromium tests use only test data, a temporary standalone file and a local server. They disconnect after one visit and exercise both root and subdirectory hosting.
+
+    npm test
+    npm run build:single
+    npx playwright-core install chromium --only-shell
+    npm run test:browser
 
 ## Deployment
 

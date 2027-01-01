@@ -10,6 +10,7 @@ import {
   detectShareCollectionFormat,
   detectShareFormat,
   exportShares,
+  verifyGeneratedShares,
   recoverFromShares,
   SHARE_FORMAT,
 } from '../src/formats/index.js';
@@ -704,18 +705,27 @@ async function testBip39PassphraseUI() {
     assert.equal(await manager.generateShares(MNEMONIC_12.split(' '), 3, 2), true);
     const recovered = await recoverFromShares({ shares: manager.currentShares.slice(0, 2) });
     assert.equal(recovered.bip39Passphrase, input.value);
-    const summaryKey = manager.getBip39BackupSummaryKey();
-
-    manager.setBackupFormat(SHARE_FORMAT.SLIP39);
-    assert.equal(get('bip39PassphraseIncludedOption').disabled, true);
-    assert.equal(await manager.generateShares(MNEMONIC_12.split(' '), 3, 2, SHARE_FORMAT.SLIP39), false);
-    assert.equal(manager.currentFormat, SHARE_FORMAT.GLOV_SECURE, 'changing settings must not relabel existing shares');
-    assert.equal(manager.getBip39BackupSummaryKey(), summaryKey);
+    const expected = {
+      mnemonic: MNEMONIC_12, threshold: 2, total: 3, format: SHARE_FORMAT.GLOV_SECURE,
+      bip39PassphraseMode: 'included', bip39Passphrase: input.value,
+    };
+    assert.equal(await verifyGeneratedShares(manager.currentShares, expected), true);
+    assert.equal(await verifyGeneratedShares(manager.currentShares, {
+      ...expected, bip39Passphrase: input.value.trim(),
+    }), false);
+    const otherSet = await exportShares(expected);
+    await assert.rejects(verifyGeneratedShares([...manager.currentShares.slice(0, 2), otherSet.shares[2]], expected));
 
     const exportedFiles = manager.currentShares.slice(0, 2).map((share, index) =>
       manager.formatShareFileContent({ index: index + 1, content: share, timestamp: 'test' }));
     const fromFiles = await recoverFromShares({ shares: exportedFiles });
     assert.equal(fromFiles.bip39Passphrase, recovered.bip39Passphrase);
+
+    manager.setBackupFormat(SHARE_FORMAT.SLIP39);
+    assert.equal(get('bip39PassphraseIncludedOption').disabled, true);
+    assert.deepEqual(manager.currentShares, []);
+    assert.equal(await manager.generateShares(MNEMONIC_12.split(' '), 3, 2, SHARE_FORMAT.SLIP39), false);
+    assert.deepEqual(manager.currentShares, []);
 
     mode.value = 'separate';
     mode.listeners.change();
@@ -728,6 +738,10 @@ async function testBip39PassphraseUI() {
     assert.equal(separate.bip39Passphrase, undefined);
     assert.equal(separate.bip39PassphraseMode, 'separate');
 
+    const pending = manager.generateShares(MNEMONIC_12.split(' '), 3, 2);
+    manager.invalidateShares();
+    assert.equal(await pending, false);
+    assert.deepEqual(manager.currentShares, []);
     manager.displayRecoverResult(recovered.mnemonic, 2, 2, recovered);
     const value = findFakeElement(body, '.recovered-passphrase-value');
     assert.equal(value.textContent, recovered.bip39Passphrase);
@@ -776,6 +790,7 @@ async function testGeneratedMnemonicEntropyUI() {
       showSuccess() {},
       showError(message) { generationError = message; },
       hideAllAlerts() {},
+      invalidateShares() {},
     };
     app.updateWordCountButtons = () => {};
     app.handleGenerateShares = async () => { shardGenerations++; };
@@ -791,13 +806,12 @@ async function testGeneratedMnemonicEntropyUI() {
     assert.equal(panel.style.display, '');
     assert.equal(bits.textContent, '128 bits');
     assert.match(details.textContent, /16 random bytes.*12 words.*4 checksum bits/);
-    grid.listeners.click();
     assert.equal(panel.style.display, '', 'focusing an unchanged phrase must preserve its generation info');
     i18n.currentLanguage = 'fr';
     app.updateMnemonicGenerationUI();
     assert.match(details.textContent, /16 octets aléatoires.*12 mots.*4 bits de contrôle/);
 
-    for (const event of ['input', 'paste', 'click']) {
+    for (const event of ['input', 'paste', 'mnemonic-selection']) {
       words[0] = words[0] === 'abandon' ? 'ability' : 'abandon';
       grid.listeners[event]();
       assert.equal(panel.style.display, 'none', `${event} edits must clear generation provenance`);

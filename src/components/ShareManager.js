@@ -7,11 +7,11 @@ import QRCode from 'qrcode';
 import { getElement, createElement, toggleElement, toggleClass, setHTML, setText, clearElement, addEvent } from '../utils/dom.js';
 import { copyToClipboard, downloadFile, formatDateTime } from '../utils/helpers.js';
 import { analyzePastedShareFormats, validateMnemonic, validateShareCollection, normalizeShardInput, wrapPlainShareForQr, wrapEncryptedShareForQr } from '../utils/validation.js';
-import { SELECTORS, CSS_CLASSES, ERROR_MESSAGES, SUCCESS_MESSAGES, FILE_TEMPLATES } from '../constants/index.js';
+import { SELECTORS, CSS_CLASSES, ERROR_MESSAGES, FILE_TEMPLATES } from '../constants/index.js';
 import { t } from '../utils/i18n.js';
 import { encryptWithPassword, decryptWithPassword, validatePasswordStrength, validatePasswordMatch } from '../utils/encryption.js';
 import { passwordDialog } from './PasswordDialog.js';
-import { exportShares, prepareSharesForRecovery, recoverFromShares, SHARE_FORMAT } from '../formats/index.js';
+import { exportShares, verifyGeneratedShares, prepareSharesForRecovery, recoverFromShares, SHARE_FORMAT } from '../formats/index.js';
 
 const BUTTON_ICONS = {
   copy: `<svg viewBox="0 0 24 24" role="img" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>`,
@@ -31,10 +31,28 @@ export class ShareManager {
     this.copiedShares = new Set(); // Track indices of shares already copied
     this.isEncryptionEnabled = false; // Whether encryption is enabled
     this.encryptionPassword = ''; // Encryption password
-    this.encryptedShares = []; // Encrypted shares cache
+    this.generation = 0;
+    this.session = 0;
+    this.qrWindows = new Set();
+  }
+
+  invalidateShares() {
+    this.generation++;
+    this.currentShares = [];
+    this.currentThreshold = 0;
+    this.currentTotal = 0;
+    this.currentBip39PassphraseMode = 'none';
+    this.copiedShares.clear();
+    this.clearEncryptionPassword();
+    for (const popup of this.qrWindows) popup.close();
+    this.qrWindows.clear();
+    clearElement(SELECTORS.SHARES_LIST);
+    toggleElement(SELECTORS.SHARES_RESULT, false);
+    toggleElement(SELECTORS.SUCCESS_ALERT, false);
   }
 
   setBackupFormat(format) {
+    if (this.selectedBackupFormat !== format) this.invalidateShares();
     this.selectedBackupFormat = format === SHARE_FORMAT.SLIP39 ? SHARE_FORMAT.SLIP39 : SHARE_FORMAT.GLOV_SECURE;
     this.syncEncryptionSectionVisibility();
     this.syncBip39PassphraseUI();
@@ -43,7 +61,11 @@ export class ShareManager {
   initBip39PassphraseListeners() {
     const mode = getElement('#bip39PassphraseMode');
     const form = getElement('#bip39PassphraseFields');
-    if (mode) addEvent(mode, 'change', () => this.syncBip39PassphraseUI());
+    addEvent(mode, 'change', () => {
+      this.invalidateShares();
+      this.syncBip39PassphraseUI();
+    });
+    addEvent(form, 'input', () => this.invalidateShares());
     if (form) addEvent(form, 'submit', (event) => event.preventDefault());
     this.syncBip39PassphraseUI();
   }
@@ -265,6 +287,8 @@ export class ShareManager {
    * @returns {Promise<boolean>} success
    */
   async generateShares(words, totalShares, threshold, format = SHARE_FORMAT.GLOV_SECURE) {
+    this.invalidateShares();
+    const generation = this.generation;
     try {
       // Validate mnemonic
       const validation = validateMnemonic(words);
@@ -273,37 +297,36 @@ export class ShareManager {
         return false;
       }
 
-      // Validate encryption settings if enabled
-      const encryptionValidation = this.validateEncryptionSettings();
-      if (!encryptionValidation.isValid) {
-        this.showError(encryptionValidation.error);
-        return false;
-      }
-
       const normalizedFormat = format === SHARE_FORMAT.SLIP39 ? SHARE_FORMAT.SLIP39 : SHARE_FORMAT.GLOV_SECURE;
       const passphraseOptions = this.getBip39PassphraseOptions(normalizedFormat);
       const mnemonic = words.join(' ');
-      const exportResult = await exportShares({
+      const options = {
         mnemonic,
         total: totalShares,
         threshold,
         format: normalizedFormat,
         ...passphraseOptions,
-      });
+      };
+      const exportResult = await exportShares(options);
+      if (generation !== this.generation) return false;
+      const verified = await verifyGeneratedShares(exportResult.shares, options).catch(() => false);
+      if (generation !== this.generation) return false;
+      if (!verified) {
+        this.showError(t('verificationFailed'));
+        return false;
+      }
 
       this.currentShares = exportResult.shares;
       this.currentThreshold = threshold;
       this.currentTotal = totalShares;
       this.currentFormat = normalizedFormat;
       this.currentBip39PassphraseMode = passphraseOptions.bip39PassphraseMode;
-      this.encryptedShares = []; // reset encrypted cache
-      this.copiedShares.clear(); // reset copy-state
-
-      // Render
       this.displayShares();
-      this.showSuccess(SUCCESS_MESSAGES.SHARES_GENERATED);
+      this.showSuccess(t('sharesVerified'));
       return true;
     } catch (error) {
+      if (generation !== this.generation) return false;
+      this.invalidateShares();
       this.showError(ERROR_MESSAGES.GENERATE_FAILED(error.message));
       return false;
     }
@@ -408,7 +431,10 @@ export class ShareManager {
    * @param {number} shareIndex
    */
   async copyShare(button, shareContent, shareIndex) {
+    if (!this.currentShares.includes(shareContent)) return;
+    const generation = this.generation;
     const success = await copyToClipboard(shareContent);
+    if (generation !== this.generation) return;
 
     if (success) {
       // Mark as copied (sticky)
@@ -427,6 +453,7 @@ export class ShareManager {
    * @param {number} shareIndex
    */
   async downloadShare(shareContent, shareIndex) {
+    if (this.currentShares[shareIndex - 1] !== shareContent) return;
     try {
       if (this.currentFormat === SHARE_FORMAT.SLIP39) {
         this.downloadStandardShare(shareContent, shareIndex);
@@ -463,7 +490,9 @@ export class ShareManager {
       this.showInfo(t('encryption.encryptingShare', shareIndex));
 
       // Encrypt content
+      const generation = this.generation;
       const encryptedContent = await encryptWithPassword(shareContent, this.encryptionPassword);
+      if (generation !== this.generation) return;
 
       // Clear password as soon as possible
       this.clearEncryptionPassword();
@@ -978,12 +1007,15 @@ export class ShareManager {
   }
 
   async recoverAndDisplay(rawShares) {
+    const session = this.session;
     const finalShares = await this.resolveRecoveryShares(rawShares);
+    if (session !== this.session) return;
     const recovered = await recoverFromShares({
       shares: finalShares,
       password: '',
     });
 
+    if (session !== this.session) return;
     this.displayRecoverResult(
       recovered.mnemonic,
       recovered.usedShares || finalShares.length,
@@ -1003,6 +1035,7 @@ export class ShareManager {
       return prepared.shares;
     }
 
+    const session = this.session;
     let password;
     try {
       password = await this.getPasswordFromDialog(false);
@@ -1014,12 +1047,14 @@ export class ShareManager {
     const decryptedShares = [];
 
     for (const encryptedShare of prepared.shares) {
+      if (session !== this.session) return [];
       try {
         decryptedShares.push(await decryptWithPassword(encryptedShare, password));
       } catch (error) {
         if (!/invalid password|wrong password/i.test(error.message || '')) continue;
 
         try {
+          if (session !== this.session) return [];
           password = await this.getPasswordFromDialog(true);
           decryptedShares.push(await decryptWithPassword(encryptedShare, password));
         } catch (retryError) {
@@ -1098,12 +1133,15 @@ export class ShareManager {
   }
 
   async showQrPrintView(shareContent, shareIndex) {
+    if (this.currentShares[shareIndex - 1] !== shareContent) return;
+    const generation = this.generation;
     const popup = window.open('', '_blank', 'width=900,height=980');
     if (!popup) {
       this.showError(`${t('qr.errorPrefix')}: ${t('qr.popupBlocked')}`);
       return;
     }
 
+    this.qrWindows.add(popup);
     popup.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${t('qr.popupLoadingTitle')}</title></head><body style="font-family:Arial,sans-serif;padding:24px;">${t('qr.popupLoadingBody')}</body></html>`);
     popup.document.close();
 
@@ -1128,6 +1166,7 @@ export class ShareManager {
         margin: 1,
       });
 
+      if (generation !== this.generation || popup.closed) return;
       const warning = this.getQrSecurityWarning();
       const setId = this.getShortSetId(meta.setId);
       const safePayload = qrData.payload.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -1186,6 +1225,7 @@ export class ShareManager {
       }
       popup.document.close();
     } catch (error) {
+      if (generation !== this.generation || popup.closed) return;
       this.showError(`${t('qr.errorPrefix')}: ${error.message}`);
       const safeError = String(error.message || t('qr.invalidPayload'))
         .replace(/&/g, '&amp;')
@@ -1205,10 +1245,11 @@ export class ShareManager {
   /**
    * Cleanup resources
    */
-  destroy() {
+  clearSession() {
+    this.session++;
+    this.invalidateShares();
     this.clearBip39PassphraseInputs();
-    this.currentShares = [];
-    this.currentThreshold = 0;
-    this.copiedShares.clear();
+    this.clearUploadEncryptionPassword();
+    if (passwordDialog.isDialogVisible()) passwordDialog.handleCancel();
   }
 }

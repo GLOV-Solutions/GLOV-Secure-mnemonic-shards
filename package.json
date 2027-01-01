@@ -1,6 +1,6 @@
 {
   "name": "glov-secure-mnemonic-shards",
-  "version": "1.1.2",
+  "version": "1.1.3",
   "description": "Professional mnemonic seed phrase splitting tool using Shamir Secret Sharing with file upload recovery, tab-based interface, and OpenPGP encryption support",
   "main": "index.js",
   "type": "module",
@@ -12,6 +12,7 @@
     "test": "npm run test:offline && npm run test:generation",
     "test:offline": "node tests/offline-regression.mjs",
     "test:generation": "node tests/generation.mjs",
+    "test:browser": "node tests/offline-browser.mjs",
     "build:single": "npm run build && node tools/inline-build.mjs && node tools/hash.mjs && node tools/manifest.mjs",
     "preview": "vite preview",
     "deploy": "gh-pages -d dist"
@@ -38,7 +39,9 @@
     "node": "^24.24.0 || ^26.15.1"
   },
   "dependencies": {
+    "@noble/hashes": "^1.8.2",
     "@scure/bip39": "^1.6.0",
+    "buffer": "^5.7.1",
     "openpgp": "^6.4.0",
     "qrcode": "^1.5.4",
     "shamir-secret-sharing": "^0.0.4",
@@ -46,9 +49,8 @@
   },
   "devDependencies": {
     "gh-pages": "^6.3.0",
-    "http-server": "^14.1.1",
+    "playwright-core": "1.66.1",
     "terser": "^5.51.4",
-    "vite": "^7.3.8",
-    "vite-plugin-node-polyfills": "^0.26.0"
+    "vite": "^7.3.8"
   }
 }

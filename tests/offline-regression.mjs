@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
+import { createHmac as nodeCreateHmac, pbkdf2Sync as nodePbkdf2Sync } from 'node:crypto';
 import { wordlist as canonicalWordlist } from '@scure/bip39/wordlists/english';
 import { BIP39_WORDLIST } from '../src/constants/bip39-words.js';
 import { generateMnemonicWords, getMnemonicEntropyBits } from '../src/utils/mnemonic.js';
+import { createHmac, pbkdf2Sync } from '../src/utils/slip39-browser-crypto.js';
 import {
   analyzePastedShareFormats,
   normalizeShardInput,
@@ -94,6 +96,20 @@ function testMnemonicRandomSource() {
     if (descriptor) Object.defineProperty(globalThis, 'crypto', descriptor);
     else delete globalThis.crypto;
   }
+}
+
+function testSlip39BrowserCryptoInterop() {
+  const password = Uint8Array.of(0, 0x80, 0xff);
+  const salt = Uint8Array.of(0x73, 0x00, 0xff, 0x61);
+  for (const length of [8, 16]) {
+    assert.deepEqual(
+      pbkdf2Sync(password, salt, 2500, length, 'sha256'),
+      new Uint8Array(nodePbkdf2Sync(password, salt, 2500, length, 'sha256')),
+    );
+  }
+  const hmac = createHmac('sha256', password);
+  hmac.update(salt);
+  assert.deepEqual(hmac.digest(), new Uint8Array(nodeCreateHmac('sha256', password).update(salt).digest()));
 }
 
 function testPastedFormatAnalysis() {
@@ -196,6 +212,7 @@ async function run() {
   testCanonicalWordlist();
   testMnemonicGeneration();
   testMnemonicRandomSource();
+  testSlip39BrowserCryptoInterop();
   testPastedFormatAnalysis();
   testShareSetConsistency();
   testQrWrappersAndLegacyCompatibility();

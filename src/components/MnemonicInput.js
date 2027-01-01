@@ -106,7 +106,7 @@ export class MnemonicInput {
    */
   attachInputListeners(input, index) {
     const debouncedHandler = debounce(() => {
-      this.handleInputChange(input, index);
+      if (input.isConnected) this.handleInputChange(input, index);
     }, UI_CONFIG.DELAY.DEBOUNCE);
 
     addEvent(input, 'input', debouncedHandler);
@@ -427,6 +427,7 @@ export class MnemonicInput {
     if (!input) return;
 
     input.value = word;
+    input.dispatchEvent(new Event('mnemonic-selection', { bubbles: true }));
     toggleClass(input, CSS_CLASSES.INVALID_WORD, false);
     toggleClass(input, CSS_CLASSES.VALID_WORD, true);
 

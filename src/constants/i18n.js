@@ -39,6 +39,15 @@ export const TRANSLATIONS = {
     // Input section
     inputTitle: 'Enter Mnemonic Phrase',
     generateBtn: 'Generate Shares',
+    sharesVerified: 'All shares were checked by recovering the backup locally.',
+    verificationFailed: 'Backup verification failed. No shares were exported. Please try again.',
+    clearSession: 'Clear session',
+    confirmClearSession: 'Clear all words, passwords, shares, imported files and recovery results from this session? Your clipboard and downloaded files will remain unchanged.',
+    sessionCleared: 'Session cleared.',
+    offlineChecking: 'Checking offline availability…',
+    offlineReady: 'Ready for offline use',
+    offlineFile: 'Standalone file ready for offline use',
+    offlineUnavailable: 'Offline cache unavailable. Use the standalone HTML file.',
 
     mnemonicEntropy: {
       title: 'BIP-39 entropy at generation',
@@ -337,6 +346,15 @@ eyJ0aHJlc2hvbGQiOjMsInNoYXJlSW5kZXgiOjMsImRhdGEiOiJhYmNkZWZnaGlqa2xtbm9wcXJzdHV2
 
     inputTitle: 'Saisir la phrase mnémonique',
     generateBtn: 'Générer les shares',
+    sharesVerified: 'Tous les fragments ont été vérifiés par reconstruction locale de la sauvegarde.',
+    verificationFailed: 'La vérification de la sauvegarde a échoué. Aucun fragment exporté. Réessayez.',
+    clearSession: 'Effacer la session',
+    confirmClearSession: 'Effacer les mots, mots de passe, fragments, fichiers importés et résultats de cette session ? Le presse-papiers et les fichiers téléchargés resteront intacts.',
+    sessionCleared: 'Session effacée.',
+    offlineChecking: 'Vérification du mode hors ligne…',
+    offlineReady: 'Prêt pour une utilisation hors ligne',
+    offlineFile: 'Fichier autonome prêt pour une utilisation hors ligne',
+    offlineUnavailable: 'Cache hors ligne indisponible. Utilisez le fichier HTML autonome.',
 
     mnemonicEntropy: {
       title: 'Entropie BIP-39 à la génération',

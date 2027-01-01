@@ -9,7 +9,6 @@ import { t } from '../utils/i18n.js';
 export class PasswordDialog {
   constructor() {
     this.isVisible = false;
-    this.currentPassword = '';
     this.resolveCallback = null;
     this.rejectCallback = null;
     this.isRetry = false;
@@ -115,11 +114,6 @@ export class PasswordDialog {
    * @param {Element} toggleBtn
    */
   setupEventListeners(input, confirmBtn, cancelBtn, toggleBtn) {
-    // Update current password on input
-    addEvent(input, 'input', () => {
-      this.currentPassword = input.value;
-    });
-
     // Toggle password visibility
     addEvent(toggleBtn, 'click', () => {
       const type = input.type === 'password' ? 'text' : 'password';
@@ -157,9 +151,8 @@ export class PasswordDialog {
 
   /** Confirm: validate input, resolve, and close. */
   handleConfirm() {
-    if (!this.currentPassword) {
-      // Visual feedback for empty input
-      const input = getElement('#dialogPasswordInput');
+    const input = getElement('#dialogPasswordInput');
+    if (!input?.value) {
       if (input) {
         input.classList.add('error');
         setTimeout(() => input.classList.remove('error'), 2000);
@@ -167,22 +160,23 @@ export class PasswordDialog {
       return;
     }
 
-    this.removeDialog();
-    this.isVisible = false;
-
-    if (this.resolveCallback) {
-      this.resolveCallback(this.currentPassword);
-    }
+    const password = input.value;
+    this.resolveCallback?.(password);
+    this.close();
   }
 
-  /** Cancel: reject and close the dialog. */
   handleCancel() {
+    this.rejectCallback?.(new Error('User cancelled password input'));
+    this.close();
+  }
+
+  close() {
+    const input = getElement('#dialogPasswordInput');
+    if (input) input.value = '';
     this.removeDialog();
     this.isVisible = false;
-
-    if (this.rejectCallback) {
-      this.rejectCallback(new Error('User cancelled password input'));
-    }
+    this.resolveCallback = null;
+    this.rejectCallback = null;
   }
 
   /** Remove the dialog from the DOM if present. */

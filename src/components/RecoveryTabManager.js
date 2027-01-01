@@ -14,16 +14,7 @@ import {
   getDetectedFormatLabel,
   SHARE_FORMAT,
 } from '../formats/formatDetector.js';
-
-function canUseWebCrypto() {
-  return (
-    typeof window !== 'undefined' &&
-    window.isSecureContext === true &&
-    typeof globalThis !== 'undefined' &&
-    !!globalThis.crypto &&
-    !!globalThis.crypto.subtle
-  );
-}
+import { canUseWebCrypto } from '../utils/security.js';
 
 export class RecoveryTabManager {
   constructor() {
@@ -230,8 +221,10 @@ export class RecoveryTabManager {
    * @param {Array<File>} files
    */
   async processFiles(files) {
+    const batch = this.uploadedFiles;
     for (const file of files) {
       await this.processFile(file);
+      if (batch !== this.uploadedFiles) return;
     }
 
     this.updateFilesList();
@@ -351,9 +344,11 @@ export class RecoveryTabManager {
 
     let decryptionSuccess = false;
 
+    const batch = this.uploadedFiles;
     for (const file of encryptedFiles) {
       try {
         const decryptedContent = await decryptWithPassword(file.content, password);
+        if (batch !== this.uploadedFiles) return;
         file.decryptedContent = decryptedContent;
 
         const shareData = this.parseShareContent(decryptedContent);
@@ -366,6 +361,7 @@ export class RecoveryTabManager {
         }
       } catch (error) {
         file.status = 'invalid';
+        if (batch !== this.uploadedFiles) return;
         if (/invalid password|wrong password/i.test(error.message)) {
           // ignore, keep going
         } else if (/invalid format|malformed/i.test(error.message)) {
@@ -564,6 +560,7 @@ export class RecoveryTabManager {
     if (!uploadedFiles || !filesList) return;
 
     if (this.uploadedFiles.length === 0) {
+      clearElement(filesList);
       toggleElement(uploadedFiles, false);
       return;
     }
@@ -630,15 +627,18 @@ export class RecoveryTabManager {
   }
 
   removeFile(index) {
+    getElement('#uploadRecoverResult').replaceChildren();
     this.uploadedFiles.splice(index, 1);
     this.updateFilesList();
     this.validateCurrentTab();
   }
 
   clearAllFiles() {
-    this.uploadedFiles = [];
-    this.hasEncryptedFiles = false;
-    this.uploadPassword = '';
+    this.destroy();
+    getElement('#fileInput').value = '';
+    getElement('#uploadRecoverResult').replaceChildren();
+    getElement('#uploadEncryptionPassword').value = '';
+    if (this.passwordVisible) this.togglePasswordVisibility();
     this.updateFilesList();
     this.validateCurrentTab();
     this.togglePasswordSection(false);
@@ -847,6 +847,7 @@ export class RecoveryTabManager {
   }
 
   destroy() {
+    this.uploadPassword = '';
     this.uploadedFiles = [];
     this.parsedShares = [];
     this.isEncryptionEnabled = false;

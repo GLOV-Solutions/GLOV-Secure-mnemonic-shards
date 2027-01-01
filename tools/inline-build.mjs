@@ -3,7 +3,6 @@
 // Keeps it dependency-light with graceful fallback minification.
 
 import { promises as fs } from 'node:fs';
-import { Buffer } from 'node:buffer';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -56,8 +55,9 @@ function toFsPath(href) {
   return resolve(distDir, cleaned);
 }
 
-function svgDataUrl(svg) {
-  return `data:image/svg+xml;base64,${Buffer.from(svg, 'utf8').toString('base64')}`;
+async function dataUrl(path, type) {
+  const bytes = await fs.readFile(toFsPath(path));
+  return 'data:' + type + ';base64,' + bytes.toString('base64');
 }
 
 function replaceLiteral(source, search, replacement) {
@@ -67,23 +67,20 @@ function replaceLiteral(source, search, replacement) {
 }
 
 async function inlineAssets(html) {
-  let result = html;
+  let result = html.replace('<html ', '<html data-standalone ');
 
-  // Inline <link rel="stylesheet" href="...">
+  const icon = await dataUrl('favicon.ico', 'image/x-icon');
+  result = result.replace(/(<link\s+[^>]*rel="icon"[^>]*href=")[^"]+"/i, '$1' + icon + '"');
+
+  // Both theme rules use the same background. Store its bytes only once.
+  const background = await dataUrl('assets/glovfond-secure.png', 'image/png');
   const linkRe = /<link\s+[^>]*rel=["']stylesheet["'][^>]*href=["']([^"']+)["'][^>]*>/gi;
-  const linkMatches = [...result.matchAll(linkRe)];
-  for (const m of linkMatches) {
-    const fullTag = m[0];
-    const href = m[1];
-    if (isExternalPath(href)) continue;
-    const cssPath = toFsPath(href);
-    try {
-      const css = await fs.readFile(cssPath, 'utf8');
-      const styleTag = `<style>${css}</style>`;
-      result = replaceLiteral(result, fullTag, styleTag);
-    } catch {
-      // If missing, keep original tag
-    }
+  for (const [fullTag, href] of result.matchAll(linkRe)) {
+    if (isExternalPath(href)) throw new Error('External stylesheet in offline build');
+    const source = await fs.readFile(toFsPath(href), 'utf8');
+    const css = source.replace(/url\(["']?[^)]*glovfond-secure\.png["']?\)/g, 'var(--glov-background)');
+    if (/url\((?!["']?data:)/i.test(css)) throw new Error('Unresolved offline CSS asset');
+    result = replaceLiteral(result, fullTag, '<style>:root{--glov-background:url(' + background + ')}' + css + '</style>');
   }
 
   // Inline <script ... src="..."></script>
@@ -94,21 +91,16 @@ async function inlineAssets(html) {
     const preAttrs = m[1] || '';
     const src = m[2];
     const postAttrs = m[3] || '';
-    if (isExternalPath(src)) continue;
+    if (isExternalPath(src)) throw new Error('External script in offline build');
     const jsPath = toFsPath(src);
     const mergedAttrs = `${preAttrs} ${postAttrs}`;
     const attrs = mergedAttrs
       .replace(/\bsrc=["'][^"']+["']/i, '')
       .trim();
     const attrString = attrs ? ` ${attrs}` : '';
-    try {
-      const js = await fs.readFile(jsPath, 'utf8');
-      const safeJs = escapeInlineScript(js);
-      const scriptTag = `<script${attrString}>${safeJs}</script>`;
-      result = replaceLiteral(result, fullTag, scriptTag);
-    } catch {
-      // If missing, keep original tag
-    }
+    const js = await fs.readFile(jsPath, 'utf8');
+    const safeJs = escapeInlineScript(js);
+    result = replaceLiteral(result, fullTag, '<script' + attrString + '>' + safeJs + '</script>');
   }
 
   // Inline local SVG images used by the HTML shell.
@@ -119,15 +111,9 @@ async function inlineAssets(html) {
     const preAttrs = m[1] || '';
     const src = m[2];
     const postAttrs = m[3] || '';
-    if (isExternalPath(src) || src.startsWith('data:')) continue;
-    const svgPath = toFsPath(src);
-    try {
-      const svg = await fs.readFile(svgPath, 'utf8');
-      const imgTag = `<img ${preAttrs}src="${svgDataUrl(svg)}"${postAttrs}>`;
-      result = replaceLiteral(result, fullTag, imgTag);
-    } catch {
-      // If missing, keep original tag
-    }
+    if (isExternalPath(src)) throw new Error('External image in offline build');
+    const svg = await dataUrl(src, 'image/svg+xml');
+    result = replaceLiteral(result, fullTag, '<img ' + preAttrs + 'src="' + svg + '"' + postAttrs + '>');
   }
 
   return result;
