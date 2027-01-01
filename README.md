@@ -23,7 +23,7 @@ Privacy‑first, offline tool to split a BIP‑39 mnemonic into multiple shards 
 
 ## Requirements
 
-- Node.js **24.22.1+ within 24.x** (recommended, pinned in `.nvmrc`), or **26.12.1+ within 26.x**. These minimums include the October 21, 2026 Node.js security fixes. CI and both Docker stages use 24.22.1.
+- Node.js **24.24.0+ within 24.x** (recommended, pinned in `.nvmrc`), or **26.15.1+ within 26.x**. CI and both Docker stages use 24.24.0, which includes the December 2026 security fixes.
 - Docker (optional) for containerized deployment
 
 ## Quick Start
